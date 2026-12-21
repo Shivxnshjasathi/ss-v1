@@ -1,3 +1,5 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:sampatti_bazar/core/utils/user_role.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -122,14 +124,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         final user = ref.read(authRepositoryProvider).currentUser;
 
         if (user != null) {
-          final roleMap = {
-            'consumerBuyer': l10n.consumerBuyer,
-            'builderAgent': l10n.builderAgent,
-            'constructionPartner': l10n.constructionPartner,
-            'legalAdvisor': l10n.legalAdvisor,
-            'materialVendor': l10n.materialVendor,
-            'loanExpert': l10n.loanExpert,
-          };
 
           String? imageUrl = _networkImageUrl;
           final userRepo = ref.read(userRepositoryProvider);
@@ -147,13 +141,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 : (user.email ?? ''),
             name: _nameController.text.trim(),
             location: _locationController.text.trim(),
-            role: roleMap[_selectedRoleKey ?? 'consumerBuyer']!,
+            role: _selectedRoleKey ?? UserRole.consumerBuyer,
             profileImageUrl: imageUrl,
             createdAt: DateTime.now(),
           );
           await userRepo.saveUser(userModel);
           await LoggerService.setUserId(user.uid);
-          if (mounted) RoutingUtils.navigateByRole(context, userModel.role);
+          if (mounted) RoutingUtils.navigateByRole(context, userModel);
         } else {
           if (mounted) {
             showDialog(
@@ -270,7 +264,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                             backgroundColor: context.surfaceColor,
                             backgroundImage: _imageFile != null 
                                 ? FileImage(_imageFile!) as ImageProvider
-                                : (_networkImageUrl != null ? NetworkImage(_networkImageUrl!) : null),
+                                : (_networkImageUrl != null ? CachedNetworkImageProvider(_networkImageUrl!) : null),
                             child: (_imageFile == null && _networkImageUrl == null)
                                 ? Icon(Icons.person, size: 54.w, color: context.secondaryTextColor.withValues(alpha: 0.3))
                                 : null,

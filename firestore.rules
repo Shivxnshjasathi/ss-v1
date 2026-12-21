@@ -1,0 +1,187 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Password accounts count as signed in only once their email is verified.
+    function signedIn() {
+      return request.auth != null
+        && (request.auth.token.firebase.sign_in_provider != 'password'
+            || request.auth.token.email_verified == true);
+    }
+
+    function isUser(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    // Service providers are every onboarding role except the consumer one,
+    // once an admin has set providerApproved on their profile.
+    // Older profiles stored the localized label instead of the stable key.
+    function isProvider() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && userDoc().get('providerApproved', false) == true
+        && !(userDoc().get('role', 'consumerBuyer')
+             in ['consumerBuyer', 'Consumer / Buyer', 'उपभोक्ता / खरीदार', '']);
+    }
+
+    // Profiles created by the app store an explicit null until first rated.
+    function currentRatingCount() {
+      return resource.data.get('ratingCount', 0) == null ? 0 : resource.data.get('ratingCount', 0);
+    }
+
+    function hasVerifiedEmail(email) {
+      return request.auth.token.email != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == email;
+    }
+
+    function changedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // ── Users ────────────────────────────────────────────────────────────
+    match /users/{uid} {
+      // Profiles are shown to counterparties (owner card, chat, tracking).
+      allow read: if signedIn();
+      allow create: if isUser(uid)
+        && request.resource.data.get('providerApproved', false) != true;
+      allow delete: if isUser(uid);
+      // Owners may not rate themselves; other users may only submit a rating.
+      allow update: if
+        (isUser(uid)
+            && !changedKeys().hasAny(['trustScore', 'ratingCount', 'totalDeals', 'uid', 'providerApproved'])
+            // An approval covers the role it was granted for.
+            && (resource.data.get('providerApproved', false) != true || !changedKeys().hasAny(['role'])))
+        || (signedIn() && request.auth.uid != uid
+            && changedKeys().hasOnly(['trustScore', 'ratingCount', 'totalDeals'])
+            && request.resource.data.ratingCount == currentRatingCount() + 1
+            && request.resource.data.trustScore >= 0
+            && request.resource.data.trustScore <= 5);
+
+      // Contact details hidden by "Mask my phone number".
+      match /private/{docId} {
+        allow read, write: if isUser(uid);
+      }
+
+      match /ai_chats/{messageId} {
+        allow read, write: if isUser(uid);
+      }
+    }
+
+    // ── Properties ───────────────────────────────────────────────────────
+    match /properties/{propertyId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.get('isVerified', false) == false;
+      // Verification is granted by admins (console / Admin SDK), never by clients.
+      allow update: if signedIn()
+        && resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerId == request.auth.uid
+        && (request.resource.data.get('isVerified', false) == false
+            || resource.data.get('isVerified', false) == true);
+      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /saved_properties/{docId} {
+      // The app probes ids that may not exist yet, so `get` is keyed on the
+      // `{uid}_{propertyId}` document id rather than on stored data.
+      allow get: if signedIn()
+        && (resource == null
+            ? docId.matches('^' + request.auth.uid + '_.*')
+            : resource.data.userId == request.auth.uid);
+      allow list, delete: if signedIn() && resource.data.userId == request.auth.uid;
+      allow create, update: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && docId == request.auth.uid + '_' + request.resource.data.propertyId;
+    }
+
+    // ── Offers & bookings (two-party documents) ──────────────────────────
+    match /offers/{offerId} {
+      allow read: if signedIn()
+        && (resource.data.buyerId == request.auth.uid || resource.data.ownerId == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.buyerId == request.auth.uid;
+      allow update: if signedIn()
+        && (resource.data.buyerId == request.auth.uid || resource.data.ownerId == request.auth.uid)
+        && changedKeys().hasOnly(['status']);
+      allow delete: if signedIn() && resource.data.buyerId == request.auth.uid;
+    }
+
+    match /bookings/{bookingId} {
+      allow read: if signedIn()
+        && (resource.data.buyerId == request.auth.uid || resource.data.ownerId == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.buyerId == request.auth.uid
+        && request.resource.data.get('status', 'pending') == 'pending';
+      // The owner decides; the buyer may only cancel.
+      allow update: if signedIn()
+        && changedKeys().hasOnly(['status'])
+        && (resource.data.ownerId == request.auth.uid
+            || (resource.data.buyerId == request.auth.uid
+                && request.resource.data.status == 'cancelled'));
+      allow delete: if signedIn() && resource.data.buyerId == request.auth.uid;
+    }
+
+    // ── Chats ────────────────────────────────────────────────────────────
+    match /chats/{chatId} {
+      allow read: if signedIn() && request.auth.uid in resource.data.memberIds;
+      allow create: if signedIn()
+        && request.auth.uid in request.resource.data.memberIds
+        && request.resource.data.memberIds.size() == 2;
+      allow update: if signedIn()
+        && request.auth.uid in resource.data.memberIds
+        && !changedKeys().hasAny(['memberIds']);
+
+      function isMember() {
+        return signedIn()
+          && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.memberIds;
+      }
+
+      match /messages/{messageId} {
+        allow read, delete: if isMember();
+        allow create: if isMember() && request.resource.data.senderId == request.auth.uid;
+        allow update: if isMember() && changedKeys().hasOnly(['isSeen', 'seenAt']);
+      }
+    }
+
+    // ── Service requests ─────────────────────────────────────────────────
+    match /service_requests/{requestId} {
+      allow read: if signedIn()
+        && (resource.data.userId == request.auth.uid
+            || resource.data.get('targetProviderId', '') == request.auth.uid
+            || hasVerifiedEmail(resource.data.get('tenantEmail', ''))
+            || isProvider());
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if signedIn()
+        && request.resource.data.userId == resource.data.userId
+        && (resource.data.userId == request.auth.uid
+            || hasVerifiedEmail(resource.data.get('tenantEmail', ''))
+            || isProvider());
+      allow delete: if signedIn() && resource.data.userId == request.auth.uid;
+    }
+
+    // ── Marketplace ──────────────────────────────────────────────────────
+    match /marketplace_items/{itemId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.vendorId == request.auth.uid;
+      allow update: if signedIn()
+        && resource.data.vendorId == request.auth.uid
+        && request.resource.data.vendorId == request.auth.uid;
+      allow delete: if signedIn() && resource.data.vendorId == request.auth.uid;
+    }
+
+    // ── Document vault ───────────────────────────────────────────────────
+    match /documents/{docId} {
+      allow read, delete: if signedIn() && resource.data.userId == request.auth.uid;
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if signedIn()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid;
+    }
+  }
+}

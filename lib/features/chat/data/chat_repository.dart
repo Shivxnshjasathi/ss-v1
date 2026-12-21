@@ -42,6 +42,7 @@ class ChatRepository {
         .doc(chatId)
         .collection('messages')
         .orderBy('timestamp', descending: true)
+        .limit(200)
         .snapshots()
         .map((snapshot) {
       final now = DateTime.now();

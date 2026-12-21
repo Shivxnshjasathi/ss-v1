@@ -9,7 +9,8 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
 });
 
 final authStateProvider = StreamProvider<User?>((ref) {
-  return ref.watch(authRepositoryProvider).authStateChanges;
+  // userChanges also emits when the email becomes verified.
+  return ref.watch(authRepositoryProvider).userChanges;
 });
 
 class AuthRepository {
@@ -18,6 +19,8 @@ class AuthRepository {
   AuthRepository(this._auth);
 
   Stream<User?> get authStateChanges => _auth.authStateChanges();
+
+  Stream<User?> get userChanges => _auth.userChanges();
 
   User? get currentUser => _auth.currentUser;
 
@@ -72,6 +75,7 @@ class AuthRepository {
     try {
       final cred = await _auth.signInWithEmailAndPassword(email: email, password: password);
       LoggerService.i('Auth: Sign in success. UID: ${cred.user?.uid}');
+      if (needsEmailVerification) await sendEmailVerification();
       return cred;
     } catch (e, st) {
       LoggerService.e('Auth: Sign in error', error: e, stack: st);
@@ -84,10 +88,55 @@ class AuthRepository {
     try {
       final cred = await _auth.createUserWithEmailAndPassword(email: email, password: password);
       LoggerService.i('Auth: Creation success. UID: ${cred.user?.uid}');
+      await sendEmailVerification();
       return cred;
     } catch (e, st) {
       LoggerService.e('Auth: Creation error', error: e, stack: st);
       rethrow;
+    }
+  }
+
+  /// True for password accounts whose email is not yet verified. Google
+  /// emails arrive verified and phone accounts have none.
+  bool get needsEmailVerification => userNeedsEmailVerification(_auth.currentUser);
+
+  static bool userNeedsEmailVerification(User? user) =>
+      user != null &&
+      !user.emailVerified &&
+      user.providerData.any((p) => p.providerId == 'password');
+
+  /// Best effort: the verify screen offers a resend.
+  Future<void> sendEmailVerification() async {
+    try {
+      await _auth.currentUser?.sendEmailVerification();
+    } catch (e, st) {
+      LoggerService.e('Auth: Verification email error', error: e, stack: st);
+    }
+  }
+
+  /// Re-reads the account and returns whether its email is now verified.
+  /// The ID token is refreshed so security rules see the verified claim.
+  Future<bool> refreshEmailVerified() async {
+    await _auth.currentUser?.reload();
+    final user = _auth.currentUser;
+    if (user == null || !user.emailVerified) return false;
+    await user.getIdToken(true);
+    return true;
+  }
+
+  Future<UserCredential> signInWithCredential(AuthCredential credential) {
+    return _auth.signInWithCredential(credential);
+  }
+
+  /// Deletes the Firebase Auth account, or signs out if none is active.
+  /// Throws [FirebaseAuthException] (`requires-recent-login`) when the session
+  /// is too old.
+  Future<void> deleteAccount() async {
+    final user = _auth.currentUser;
+    if (user != null) {
+      await user.delete();
+    } else {
+      await signOut();
     }
   }
 

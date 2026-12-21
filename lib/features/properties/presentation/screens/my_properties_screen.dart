@@ -24,7 +24,7 @@ class MyPropertiesScreen extends ConsumerWidget {
       );
     }
 
-    final propertiesAsync = ref.watch(propertiesStreamProvider);
+    final propertiesAsync = ref.watch(propertiesByOwnerProvider(user.uid));
 
     return Scaffold(
       backgroundColor: context.scaffoldColor,

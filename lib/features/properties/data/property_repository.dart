@@ -9,8 +9,31 @@ final propertyRepositoryProvider = Provider<PropertyRepository>((ref) {
   return PropertyRepository(FirebaseFirestore.instance, FirebaseStorage.instance);
 });
 
+/// Number of listings the feed subscribes to; grows as the user scrolls.
+class PropertyFeedLimit extends Notifier<int> {
+  static const int pageSize = 60;
+
+  /// Ceiling for loading without a user scroll (empty filter result, map).
+  static const int maxAutoLoad = 600;
+
+  @override
+  int build() => pageSize;
+
+  void loadMore() => state += pageSize;
+}
+
+final propertyFeedLimitProvider =
+    NotifierProvider<PropertyFeedLimit, int>(PropertyFeedLimit.new);
+
 final propertiesStreamProvider = StreamProvider<List<PropertyModel>>((ref) {
-  return ref.watch(propertyRepositoryProvider).streamProperties();
+  final limit = ref.watch(propertyFeedLimitProvider);
+  return ref.watch(propertyRepositoryProvider).streamProperties(limit: limit);
+});
+
+/// Live single listing, independent of how much of the feed is loaded.
+final propertyStreamProvider =
+    StreamProvider.family<PropertyModel?, String>((ref, id) {
+  return ref.watch(propertyRepositoryProvider).streamProperty(id);
 });
 
 final propertyProvider = FutureProvider.family<PropertyModel?, String>((ref, id) {
@@ -45,7 +68,10 @@ class PropertyRepository {
     try {
       for (int i = 0; i < imageFiles.length; i++) {
         final ref = _storage.ref().child('properties/$propertyId/image_$i.jpg');
-        final uploadTask = await ref.putFile(imageFiles[i]);
+        final uploadTask = await ref.putFile(
+          imageFiles[i],
+          SettableMetadata(contentType: 'image/jpeg'),
+        );
         final url = await uploadTask.ref.getDownloadURL();
         downloadUrls.add(url);
       }
@@ -61,7 +87,10 @@ class PropertyRepository {
     LoggerService.i('Property: Uploading video for property $propertyId');
     try {
       final ref = _storage.ref().child('properties/$propertyId/video.mp4');
-      final uploadTask = await ref.putFile(videoFile);
+      final uploadTask = await ref.putFile(
+        videoFile,
+        SettableMetadata(contentType: 'video/mp4'),
+      );
       final url = await uploadTask.ref.getDownloadURL();
       LoggerService.i('Property: Successfully uploaded video');
       return url;
@@ -190,28 +219,36 @@ class PropertyRepository {
     });
   }
 
-  Stream<List<PropertyModel>> streamProperties({String? city, String? type}) {
-    LoggerService.i('Property: Streaming properties (Filters: City=$city, Type=$type)');
-    
-    Query query = _firestore.collection('properties');
-    
-    if (city != null && city.isNotEmpty) {
-      query = query.where('city', isEqualTo: city);
-    }
-    if (type != null && type.isNotEmpty) {
-      query = query.where('type', isEqualTo: type);
+  Stream<List<PropertyModel>> streamProperties({
+    String? city,
+    String? type,
+    int limit = PropertyFeedLimit.pageSize,
+  }) {
+    Query<Map<String, dynamic>> query = _firestore.collection('properties');
+
+    final hasCity = city != null && city.isNotEmpty;
+    final hasType = type != null && type.isNotEmpty;
+    if (hasCity) query = query.where('city', isEqualTo: city);
+    if (hasType) query = query.where('type', isEqualTo: type);
+    // Newest first is served by the automatic single-field index; filtered
+    // queries would need the composite indexes in firestore.indexes.json.
+    if (!hasCity && !hasType) {
+      query = query.orderBy('createdAt', descending: true);
     }
 
-    return query.snapshots().map((snapshot) {
-      LoggerService.i('Property: Received ${snapshot.docs.length} docs from Firestore');
-      final properties = snapshot.docs.map((doc) {
-        return PropertyModel.fromMap(doc.data() as Map<String, dynamic>, doc.id);
-      }).toList();
-      
-      // Sort in memory by createdAt descending
+    return query.limit(limit).snapshots().map((snapshot) {
+      final properties = snapshot.docs
+          .map((doc) => PropertyModel.fromMap(doc.data(), doc.id))
+          .toList();
       properties.sort((a, b) => b.createdAt.compareTo(a.createdAt));
       return properties;
     });
+  }
+
+  Stream<PropertyModel?> streamProperty(String id) {
+    return _firestore.collection('properties').doc(id).snapshots().map(
+          (doc) => doc.exists ? PropertyModel.fromMap(doc.data()!, doc.id) : null,
+        );
   }
 
   Stream<List<PropertyModel>> streamDiscountedProperties() {
@@ -279,13 +316,25 @@ class PropertyRepository {
         .snapshots()
         .asyncMap((snapshot) async {
       final propertyIds = snapshot.docs.map((doc) => doc['propertyId'] as String).toList();
-      if (propertyIds.isEmpty) return [];
+      if (propertyIds.isEmpty) return <PropertyModel>[];
 
-      // Fetch each property details
-      final propertyFutures = propertyIds.map((id) => getProperty(id));
-      final properties = await Future.wait(propertyFutures);
-      final result = properties.whereType<PropertyModel>().toList();
-      
+      // Firestore allows 30 ids per `whereIn`, so fetch in chunks instead of
+      // one read round-trip per saved listing.
+      final result = <PropertyModel>[];
+      for (var i = 0; i < propertyIds.length; i += 30) {
+        final chunk = propertyIds.sublist(
+          i,
+          i + 30 > propertyIds.length ? propertyIds.length : i + 30,
+        );
+        final docs = await _firestore
+            .collection('properties')
+            .where(FieldPath.documentId, whereIn: chunk)
+            .get();
+        result.addAll(
+          docs.docs.map((d) => PropertyModel.fromMap(d.data(), d.id)),
+        );
+      }
+
       final idToTimestamp = {
         for (var doc in snapshot.docs) doc['propertyId'] as String: doc['timestamp'] as Timestamp?
       };

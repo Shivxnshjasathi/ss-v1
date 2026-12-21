@@ -1,3 +1,4 @@
+import 'package:sampatti_bazar/core/config/app_config.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,7 +25,7 @@ class MoversScreen extends ConsumerStatefulWidget {
 }
 
 // Google Maps API key (same as in AndroidManifest)
-const _kMapsApiKey = 'AIzaSyBXkFyaP5w0g89EfUleyCFmhhMTQ_IVsnY';
+const _kMapsApiKey = AppConfig.googleMapsApiKey;
 
 class _MoversScreenState extends ConsumerState<MoversScreen> {
   final TextEditingController _pickupController = TextEditingController(text: 'Prestige Falcon City, Bangalore');

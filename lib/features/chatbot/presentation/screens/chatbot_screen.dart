@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:go_router/go_router.dart';
@@ -486,8 +487,8 @@ class _ChatbotScreenState extends ConsumerState<ChatbotScreen> {
                       width: double.infinity,
                       color: AppTheme.primaryBlue.withValues(alpha: 0.1),
                       child: item['images'] != null && (item['images'] as List).isNotEmpty
-                          ? Image.network(
-                              (item['images'] as List).first,
+                          ? Image(
+                              image: CachedNetworkImageProvider((item['images'] as List).first),
                               fit: BoxFit.cover,
                               errorBuilder: (c, e, s) => Icon(Icons.home_outlined, color: AppTheme.primaryBlue, size: 30.w),
                             )

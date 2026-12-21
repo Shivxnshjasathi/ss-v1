@@ -1,6 +1,6 @@
 import 'dart:io';
 import 'package:image_picker/image_picker.dart';
-import 'package:firebase_storage/firebase_storage.dart';
+import 'package:sampatti_bazar/core/services/storage_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -45,11 +45,13 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
         if (user == null) return;
 
         final file = File(image.path);
-        final fileName = 'chat_${widget.chatId}/${DateTime.now().millisecondsSinceEpoch}.jpg';
-        final refStorage = FirebaseStorage.instance.ref().child(fileName);
-        
-        await refStorage.putFile(file);
-        final url = await refStorage.getDownloadURL();
+        final url = await ref.read(storageServiceProvider).upload(
+          file,
+          StorageService.chatMediaPath(
+            widget.chatId,
+            '${DateTime.now().millisecondsSinceEpoch}.jpg',
+          ),
+        );
 
         final message = MessageModel(
           id: '',

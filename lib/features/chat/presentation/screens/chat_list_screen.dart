@@ -8,6 +8,7 @@ import 'package:sampatti_bazar/features/chat/data/chat_repository.dart';
 import 'package:sampatti_bazar/l10n/app_localizations.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import 'package:sampatti_bazar/core/utils/responsive.dart';
+import 'package:sampatti_bazar/shared/widgets/figma_components.dart';
 
 class ChatListScreen extends ConsumerWidget {
   const ChatListScreen({super.key});
@@ -19,19 +20,14 @@ class ChatListScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: context.scaffoldColor,
-      appBar: AppBar(
-        title: Text(
-          l10n.messagesLabel,
-          style: TextStyle(
-            color: context.primaryTextColor,
-            fontWeight: FontWeight.w900,
+      body: Column(
+        children: [
+          FigmaWarmHeader(
+            title: l10n.messagesLabel,
+            showBack: GoRouter.of(context).canPop(),
           ),
-        ),
-        backgroundColor: context.scaffoldColor,
-        elevation: 0,
-        centerTitle: false,
-      ),
-      body: userAsync.when(
+          Expanded(
+            child: userAsync.when(
         data: (user) {
           if (user == null) {
             return Center(child: Text(l10n.pleaseLoginToViewMessages));
@@ -179,6 +175,9 @@ class ChatListScreen extends ConsumerWidget {
           child: CircularProgressIndicator(color: AppTheme.primaryBlue),
         ),
         error: (e, st) => Center(child: Text('Error: $e')),
+      ),
+          ),
+        ],
       ),
     );
   }

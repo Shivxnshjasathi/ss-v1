@@ -18,6 +18,14 @@ class UserModel {
   final int? cibilScore;
   final String? profileImageUrl;
 
+  /// When true the phone number is kept out of the public profile document
+  /// and other users are offered chat instead of a call.
+  final bool maskPhone;
+
+  /// Set by an admin (Firebase console). Provider roles only get provider
+  /// access once this is true.
+  final bool providerApproved;
+
   UserModel({
     required this.uid,
     required this.phoneNumber,
@@ -33,6 +41,8 @@ class UserModel {
     this.preApprovalAmount,
     this.cibilScore,
     this.profileImageUrl,
+    this.maskPhone = true,
+    this.providerApproved = false,
   });
 
   Map<String, dynamic> toMap() {
@@ -51,6 +61,8 @@ class UserModel {
       'preApprovalAmount': preApprovalAmount,
       'cibilScore': cibilScore,
       'profileImageUrl': profileImageUrl,
+      'maskPhone': maskPhone,
+      'providerApproved': providerApproved,
     };
   }
 
@@ -72,6 +84,8 @@ class UserModel {
       preApprovalAmount: (map['preApprovalAmount'] as num?)?.toDouble(),
       cibilScore: map['cibilScore'] as int?,
       profileImageUrl: map['profileImageUrl'],
+      maskPhone: map['maskPhone'] as bool? ?? true,
+      providerApproved: map['providerApproved'] as bool? ?? false,
     );
   }
 
@@ -90,6 +104,8 @@ class UserModel {
     double? preApprovalAmount,
     int? cibilScore,
     String? profileImageUrl,
+    bool? maskPhone,
+    bool? providerApproved,
   }) {
     return UserModel(
       uid: uid ?? this.uid,
@@ -106,6 +122,12 @@ class UserModel {
       preApprovalAmount: preApprovalAmount ?? this.preApprovalAmount,
       cibilScore: cibilScore ?? this.cibilScore,
       profileImageUrl: profileImageUrl ?? this.profileImageUrl,
+      maskPhone: maskPhone ?? this.maskPhone,
+      providerApproved: providerApproved ?? this.providerApproved,
     );
   }
+
+  /// Number other users may dial, or null when it is hidden or missing.
+  String? get callablePhone =>
+      (!maskPhone && phoneNumber.trim().isNotEmpty) ? phoneNumber.trim() : null;
 }

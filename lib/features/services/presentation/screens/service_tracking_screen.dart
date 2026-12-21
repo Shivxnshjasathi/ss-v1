@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -20,10 +21,39 @@ class ServiceTrackingScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
-    final user = ref.watch(currentUserDataProvider).value;
+    final userAsync = ref.watch(currentUserDataProvider);
+    // The profile loads asynchronously; only a settled null means signed out.
+    if (userAsync.isLoading && !userAsync.hasValue) {
+      return Scaffold(
+        backgroundColor: context.scaffoldColor,
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+    final user = userAsync.value;
     if (user == null) {
       return Scaffold(
         backgroundColor: context.scaffoldColor,
+        appBar: AppBar(
+          backgroundColor: context.scaffoldColor,
+          elevation: 0,
+          leading: IconButton(
+            icon: Icon(
+              LucideIcons.chevronLeft,
+              color: context.primaryTextColor,
+            ),
+            onPressed: () =>
+                context.canPop() ? context.pop() : context.go('/home'),
+          ),
+          title: Text(
+            l10n.trackingHub,
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              color: context.primaryTextColor,
+              fontSize: 18.sp,
+              fontFamily: 'Poppins',
+            ),
+          ),
+        ),
         body: Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -55,7 +85,14 @@ class ServiceTrackingScreen extends ConsumerWidget {
         appBar: AppBar(
           backgroundColor: context.scaffoldColor,
           elevation: 0,
-          automaticallyImplyLeading: false,
+          leading: IconButton(
+            icon: Icon(
+              LucideIcons.chevronLeft,
+              color: context.primaryTextColor,
+            ),
+            onPressed: () =>
+                context.canPop() ? context.pop() : context.go('/home'),
+          ),
           centerTitle: false,
           title: Text(
             l10n.trackingHub,
@@ -221,7 +258,7 @@ class ServiceTrackingScreen extends ConsumerWidget {
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(16.sp),
                     image: booking.propertyImageUrl != null 
-                        ? DecorationImage(image: NetworkImage(booking.propertyImageUrl!), fit: BoxFit.cover)
+                        ? DecorationImage(image: CachedNetworkImageProvider(booking.propertyImageUrl!), fit: BoxFit.cover)
                         : null,
                     color: context.scaffoldColor,
                   ),
@@ -314,7 +351,7 @@ class ServiceTrackingScreen extends ConsumerWidget {
                       CircleAvatar(
                         radius: 18.sp,
                         backgroundColor: AppTheme.primaryBlue.withValues(alpha: 0.1),
-                        backgroundImage: NetworkImage(
+                        backgroundImage: CachedNetworkImageProvider(
                           'https://ui-avatars.com/api/?name=${Uri.encodeComponent(otherParty?.name ?? 'User')}&background=006BFF&color=fff',
                         ),
                       ),
@@ -345,11 +382,11 @@ class ServiceTrackingScreen extends ConsumerWidget {
                           ],
                         ),
                       ),
-                      if (otherParty?.phoneNumber != null)
+                      if (otherParty?.callablePhone != null)
                         _buildActionButton(
                           context,
                           LucideIcons.phone,
-                          () => launchUrl(Uri.parse('tel:${otherParty!.phoneNumber}')),
+                          () => launchUrl(Uri.parse('tel:${otherParty!.callablePhone}')),
                         ),
                       SizedBox(width: 8.w),
                       _buildActionButton(

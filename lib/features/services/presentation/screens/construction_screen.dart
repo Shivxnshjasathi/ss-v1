@@ -1,6 +1,7 @@
+import 'package:sampatti_bazar/features/auth/data/auth_repository.dart';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
-import 'package:firebase_storage/firebase_storage.dart';
+import 'package:sampatti_bazar/core/services/storage_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -117,10 +118,12 @@ class _ConstructionScreenState extends ConsumerState<ConstructionScreen> {
         
         final file = File(result.files.single.path!);
         final fileName = 'construction_doc_${DateTime.now().millisecondsSinceEpoch}.${result.files.single.extension}';
-        final storageRef = FirebaseStorage.instance.ref().child('service_requests/docs/$fileName');
-        
-        await storageRef.putFile(file);
-        final downloadUrl = await storageRef.getDownloadURL();
+        final uid = ref.read(authRepositoryProvider).currentUser?.uid;
+        if (uid == null) throw StateError('Please sign in to upload documents');
+        final downloadUrl = await ref.read(storageServiceProvider).upload(
+          file,
+          StorageService.serviceRequestPath('docs', uid, fileName),
+        );
         
         setState(() {
           _uploadedDocs['Plot Map / Approvals'] = downloadUrl;

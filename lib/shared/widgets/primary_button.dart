@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:sampatti_bazar/core/theme/app_theme.dart';
 import 'package:sampatti_bazar/core/utils/responsive.dart';
 
 class PrimaryButton extends StatelessWidget {
@@ -19,13 +20,13 @@ class PrimaryButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: width,
-      height: 54.h,
+      height: 52.h,
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.primary,
+        color: AppTheme.primaryOrange,
         borderRadius: BorderRadius.circular(30.w),
         boxShadow: [
           BoxShadow(
-            color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.3),
+            color: AppTheme.primaryOrange.withValues(alpha: 0.25),
             blurRadius: 12,
             offset: const Offset(0, 4),
           ),
@@ -54,9 +55,9 @@ class PrimaryButton extends StatelessWidget {
             : Text(
                 text,
                 style: TextStyle(
-                  fontSize: 16.sp,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 0.5,
+                  fontFamily: 'Poppins',
+                  fontSize: 15.sp,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
       ),

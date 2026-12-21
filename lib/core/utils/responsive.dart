@@ -1,12 +1,14 @@
 import 'package:flutter/widgets.dart';
 
 class Responsive {
+  // Defaults match the 375x812 design frame so sizing helpers are safe to
+  // call before the first layout pass.
   static late MediaQueryData _mediaQueryData;
-  static late double screenWidth;
-  static late double screenHeight;
+  static double screenWidth = 375;
+  static double screenHeight = 812;
 
-  static late bool isTablet;
-  static late bool isMobile;
+  static bool isTablet = false;
+  static bool isMobile = true;
 
   void init(BuildContext context) {
     _mediaQueryData = MediaQuery.of(context);

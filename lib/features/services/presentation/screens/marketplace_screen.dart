@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:sampatti_bazar/core/theme/app_theme.dart';
@@ -280,7 +281,7 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
       decoration: BoxDecoration(
         color: color,
         borderRadius: BorderRadius.circular(20.w),
-        image: DecorationImage(image: NetworkImage(img), fit: BoxFit.cover, colorFilter: ColorFilter.mode(Colors.black.withValues(alpha: 0.3), BlendMode.darken)),
+        image: DecorationImage(image: CachedNetworkImageProvider(img), fit: BoxFit.cover, colorFilter: ColorFilter.mode(Colors.black.withValues(alpha: 0.3), BlendMode.darken)),
       ),
       child: Padding(
         padding: EdgeInsets.all(20.w),
@@ -535,8 +536,8 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
             child: Stack(
               children: [
                 Positioned.fill(
-                  child: Image.network(
-                    product.image,
+                  child: Image(
+                    image: CachedNetworkImageProvider(product.image),
                     fit: BoxFit.cover,
                     errorBuilder: (context, error, stackTrace) => Container(
                       color: context.surfaceColor,

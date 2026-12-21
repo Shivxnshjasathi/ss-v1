@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -755,7 +756,7 @@ class _MyListingsView extends ConsumerWidget {
                             color: context.surfaceColor,
                             borderRadius: BorderRadius.circular(12.sp),
                             image: p.imageUrls.isNotEmpty 
-                                ? DecorationImage(image: NetworkImage(p.imageUrls.first), fit: BoxFit.cover)
+                                ? DecorationImage(image: CachedNetworkImageProvider(p.imageUrls.first), fit: BoxFit.cover)
                                 : null,
                           ),
                           child: p.imageUrls.isEmpty ? Icon(Icons.image_outlined, color: Colors.grey.withValues(alpha: 0.5)) : null,

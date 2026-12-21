@@ -1,0 +1,77 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Password accounts count as signed in only once their email is verified.
+    function signedIn() {
+      return request.auth != null
+        && (request.auth.token.firebase.sign_in_provider != 'password'
+            || request.auth.token.email_verified == true);
+    }
+
+    function isImage() {
+      return request.resource.contentType.matches('image/.*');
+    }
+
+    function isDocument() {
+      return request.resource.contentType.matches('image/.*')
+        || request.resource.contentType == 'application/pdf';
+    }
+
+    function under(mb) {
+      return request.resource.size < mb * 1024 * 1024;
+    }
+
+    function ownsProperty(propertyId) {
+      return firestore.get(/databases/(default)/documents/properties/$(propertyId)).data.ownerId == request.auth.uid;
+    }
+
+    // Profile pictures
+    match /users/{uid}/{fileName} {
+      allow read: if signedIn();
+      allow write: if signedIn() && request.auth.uid == uid && isImage() && under(5);
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Listing media is uploaded before the listing document exists, so the
+    // owner check only applies once it does.
+    match /properties/{propertyId}/{fileName} {
+      allow read: if signedIn();
+      allow write: if signedIn()
+        && (!firestore.exists(/databases/(default)/documents/properties/$(propertyId))
+            || ownsProperty(propertyId))
+        && ((isImage() && under(10))
+            || (request.resource.contentType.matches('video/.*') && under(100)));
+      allow delete: if signedIn() && ownsProperty(propertyId);
+    }
+
+    // Private deed / ownership documents for a listing
+    match /property_vault/{propertyId}/{fileName} {
+      allow read, delete: if signedIn() && ownsProperty(propertyId);
+      allow write: if signedIn() && ownsProperty(propertyId) && isDocument() && under(15);
+    }
+
+    // Personal document vault
+    match /documents/{uid}/{fileName} {
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+      allow write: if signedIn() && request.auth.uid == uid && under(15);
+    }
+
+    // Attachments for loan / insurance / construction requests. Providers
+    // open them through the download URL stored on the request.
+    match /service_requests/{kind}/{uid}/{fileName} {
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+      allow write: if signedIn() && request.auth.uid == uid && isDocument() && under(15);
+    }
+
+    // Chat photos
+    match /chat_media/{chatId}/{fileName} {
+      allow read: if signedIn()
+        && request.auth.uid in firestore.get(/databases/(default)/documents/chats/$(chatId)).data.memberIds;
+      allow write: if signedIn()
+        && request.auth.uid in firestore.get(/databases/(default)/documents/chats/$(chatId)).data.memberIds
+        && isImage() && under(10);
+    }
+  }
+}

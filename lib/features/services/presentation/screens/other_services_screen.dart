@@ -36,7 +36,7 @@ class _OtherServicesScreenState extends ConsumerState<OtherServicesScreen> {
     'AC Servicing',
     'Water Tank Cleaning',
     'Electrical fitting & services',
-    'Plumbing services',
+    'Plumbing fitting & service',
     'House painting',
     'House cleaning',
     'Labor',

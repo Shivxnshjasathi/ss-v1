@@ -8,6 +8,7 @@ import 'package:sampatti_bazar/features/services/data/booking_repository.dart';
 import 'package:sampatti_bazar/features/services/domain/booking_model.dart';
 import 'package:sampatti_bazar/core/services/logger_service.dart';
 import 'package:sampatti_bazar/core/utils/responsive.dart';
+import 'package:sampatti_bazar/shared/widgets/figma_components.dart';
 
 class NotificationScreen extends ConsumerStatefulWidget {
   const NotificationScreen({super.key});
@@ -43,41 +44,50 @@ class _NotificationScreenState extends ConsumerState<NotificationScreen>
 
     return Scaffold(
       backgroundColor: context.scaffoldColor,
-      appBar: AppBar(
-        backgroundColor: context.scaffoldColor,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(
-            LucideIcons.chevronLeft,
-            color: context.iconColor,
-            size: 20.w,
-          ),
-          onPressed: () => context.pop(),
-        ),
-        title: Text(
-          'Activity Center',
-          style: TextStyle(
-            fontWeight: FontWeight.w900,
-            color: context.primaryTextColor,
-          ),
-        ),
-        bottom: TabBar(
-          controller: _tabController,
-          indicatorColor: Theme.of(context).colorScheme.primary,
-          labelColor: context.primaryTextColor,
-          unselectedLabelColor: context.secondaryTextColor,
-          labelStyle: TextStyle(fontWeight: FontWeight.w900, fontSize: 13.sp),
-          tabs: const [
-            Tab(text: 'MY BOOKINGS'),
-            Tab(text: 'MY VISITORS'),
-          ],
-        ),
-      ),
-      body: TabBarView(
-        controller: _tabController,
+      body: Column(
         children: [
-          _BookingsList(userId: user.uid, isOwner: false),
-          _BookingsList(userId: user.uid, isOwner: true),
+          FigmaWarmHeader(
+            title: 'Notifications',
+            onBack: () => context.pop(),
+            bottom: Container(
+              height: 40.h,
+              padding: EdgeInsets.all(3.w),
+              decoration: BoxDecoration(
+                color: context.cardColor,
+                borderRadius: BorderRadius.circular(24.w),
+                border: Border.all(color: context.borderColor),
+              ),
+              child: TabBar(
+                controller: _tabController,
+                indicator: BoxDecoration(
+                  color: AppTheme.primaryOrange,
+                  borderRadius: BorderRadius.circular(20.w),
+                ),
+                indicatorSize: TabBarIndicatorSize.tab,
+                dividerColor: Colors.transparent,
+                labelColor: Colors.white,
+                unselectedLabelColor: context.secondaryTextColor,
+                labelStyle: TextStyle(
+                  fontFamily: 'Poppins',
+                  fontWeight: FontWeight.w600,
+                  fontSize: 12.5.sp,
+                ),
+                tabs: const [
+                  Tab(text: 'My Bookings'),
+                  Tab(text: 'Visit Requests'),
+                ],
+              ),
+            ),
+          ),
+          Expanded(
+            child: TabBarView(
+              controller: _tabController,
+              children: [
+                _BookingsList(userId: user.uid, isOwner: false),
+                _BookingsList(userId: user.uid, isOwner: true),
+              ],
+            ),
+          ),
         ],
       ),
     );

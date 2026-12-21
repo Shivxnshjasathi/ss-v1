@@ -203,6 +203,7 @@ class ChatbotRepository {
         .doc(userId)
         .collection('ai_chats')
         .orderBy('timestamp', descending: false)
+        .limitToLast(200)
         .snapshots();
   }
 
@@ -211,11 +212,15 @@ class ChatbotRepository {
   Future<Map<String, dynamic>> _executeFunction(String name, Map<String, dynamic> args) async {
     try {
       switch (name) {
+        // Always scoped to the signed-in user; ids suggested by the model are
+        // ignored so a prompt cannot read someone else's data.
         case 'get_user_bookings':
-          final userId = args['userId'] as String;
+          final userId = FirebaseAuth.instance.currentUser?.uid;
+          if (userId == null) return {'bookings': [], 'count': 0};
           final snapshot = await FirebaseFirestore.instance
               .collection('bookings')
-              .where('userId', isEqualTo: userId)
+              .where('buyerId', isEqualTo: userId)
+              .limit(20)
               .get();
           return {
             'bookings': snapshot.docs.map((d) => d.data()).toList(),
@@ -223,10 +228,12 @@ class ChatbotRepository {
           };
 
         case 'get_service_requests':
-          final userId = args['userId'] as String;
+          final userId = FirebaseAuth.instance.currentUser?.uid;
+          if (userId == null) return {'requests': [], 'count': 0};
           final snapshot = await FirebaseFirestore.instance
               .collection('service_requests')
               .where('userId', isEqualTo: userId)
+              .limit(20)
               .get();
           return {
             'requests': snapshot.docs.map((d) => d.data()).toList(),

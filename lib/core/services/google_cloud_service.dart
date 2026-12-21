@@ -2,10 +2,11 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:flutter_polyline_points/flutter_polyline_points.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:sampatti_bazar/core/config/app_config.dart';
 import 'package:sampatti_bazar/core/services/logger_service.dart';
 
 class GoogleCloudService {
-  static const String _apiKey = 'AIzaSyBXkFyaP5w0g89EfUleyCFmhhMTQ_IVsnY';
+  static String get _apiKey => AppConfig.googleMapsApiKey;
   
   // ==========================================
   // PLACES API - Autocomplete

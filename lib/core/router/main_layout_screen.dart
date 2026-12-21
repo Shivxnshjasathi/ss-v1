@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:sampatti_bazar/core/theme/app_theme.dart';
-import 'package:sampatti_bazar/l10n/app_localizations.dart';
 import 'package:sampatti_bazar/core/utils/responsive.dart';
-import 'package:google_nav_bar/google_nav_bar.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sampatti_bazar/l10n/app_localizations.dart';
 
 class MainLayoutScreen extends ConsumerStatefulWidget {
   const MainLayoutScreen({super.key, required this.navigationShell});
@@ -17,97 +16,154 @@ class MainLayoutScreen extends ConsumerStatefulWidget {
 }
 
 class _MainLayoutScreenState extends ConsumerState<MainLayoutScreen> {
-  @override
-  void initState() {
-    super.initState();
+  void _goBranch(int index) {
+    widget.navigationShell.goBranch(
+      index,
+      initialLocation: index == widget.navigationShell.currentIndex,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final isDark = context.isDarkMode;
+    final selected = widget.navigationShell.currentIndex;
+
     return Scaffold(
       body: widget.navigationShell,
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
-          color: context.scaffoldColor,
+          color: isDark ? AppTheme.cardDark : Colors.white,
+          border: Border(
+            top: BorderSide(
+              color: isDark ? context.borderColor : const Color(0xFFF0EAE4),
+              width: 1,
+            ),
+          ),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.05),
-              blurRadius: 10,
-              offset: const Offset(0, -5),
+              blurRadius: 16,
+              offset: const Offset(0, -4),
             ),
           ],
         ),
         child: SafeArea(
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
-            child: GNav(
-              rippleColor: AppTheme.primaryBlue.withValues(alpha: 0.1),
-              hoverColor: AppTheme.primaryBlue.withValues(alpha: 0.05),
-              gap: 8,
-              activeColor: AppTheme.primaryBlue,
-              iconSize: 22.sp,
-              padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
-              duration: const Duration(milliseconds: 400),
-              tabBackgroundColor: AppTheme.primaryBlue.withValues(alpha: 0.1),
-              color: context.isDarkMode ? Colors.white54 : Colors.grey[600],
-              selectedIndex: widget.navigationShell.currentIndex,
-              textStyle: TextStyle(
-                fontSize: 12.sp,
-                fontWeight: FontWeight.w900,
-                color: AppTheme.primaryBlue,
-              ),
-              onTabChange: (index) {
-                widget.navigationShell.goBranch(
-                  index,
-                  initialLocation: index == widget.navigationShell.currentIndex,
-                );
-              },
-              tabs: [
-                GButton(
-                  icon: LucideIcons.house,
-                  text: l10n.homeLabel,
-                  leading: Icon(
-                    LucideIcons.house,
-                    color: widget.navigationShell.currentIndex == 0
-                        ? AppTheme.primaryBlue
-                        : (context.isDarkMode ? Colors.white54 : Colors.grey[600]),
+          top: false,
+          child: SizedBox(
+            height: 64.h,
+            child: Row(
+              children: [
+                Expanded(
+                  child: _NavTabItem(
+                    icon: LucideIcons.house,
+                    label: l10n.homeLabel,
+                    active: selected == 0,
+                    onTap: () => _goBranch(0),
                   ),
                 ),
-                GButton(
-                  icon: LucideIcons.layoutGrid,
-                  text: l10n.servicesLabel,
-                  leading: Icon(
-                    LucideIcons.layoutGrid,
-                    color: widget.navigationShell.currentIndex == 1
-                        ? AppTheme.primaryBlue
-                        : (context.isDarkMode ? Colors.white54 : Colors.grey[600]),
+                Expanded(
+                  child: _NavTabItem(
+                    icon: LucideIcons.compass,
+                    label: 'Explore',
+                    active: selected == 1,
+                    onTap: () => _goBranch(1),
                   ),
                 ),
-                GButton(
-                  icon: LucideIcons.mapPin,
-                  text: l10n.trackingLabel,
-                  leading: Icon(
-                    LucideIcons.mapPin,
-                    color: widget.navigationShell.currentIndex == 2
-                        ? AppTheme.primaryBlue
-                        : (context.isDarkMode ? Colors.white54 : Colors.grey[600]),
+                // Exact Figma Center Floating Orange '+' Post Button
+                SizedBox(
+                  width: 68.w,
+                  child: Center(
+                    child: GestureDetector(
+                      onTap: () => context.push('/add-property'),
+                      child: Container(
+                        width: 48.w,
+                        height: 48.w,
+                        decoration: BoxDecoration(
+                          color: AppTheme.primaryOrange,
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppTheme.primaryOrange
+                                  .withValues(alpha: 0.35),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: Icon(
+                          LucideIcons.plus,
+                          color: Colors.white,
+                          size: 24.w,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-                GButton(
-                  icon: LucideIcons.messageSquare,
-                  text: l10n.messagesLabel,
-                  leading: Icon(
-                    LucideIcons.messageSquare,
-                    color: widget.navigationShell.currentIndex == 3
-                        ? AppTheme.primaryBlue
-                        : (context.isDarkMode ? Colors.white54 : Colors.grey[600]),
+                Expanded(
+                  child: _NavTabItem(
+                    icon: LucideIcons.layoutGrid,
+                    label: l10n.servicesLabel,
+                    active: selected == 2,
+                    onTap: () => _goBranch(2),
+                  ),
+                ),
+                Expanded(
+                  child: _NavTabItem(
+                    icon: LucideIcons.user,
+                    label: 'Profile',
+                    active: selected == 3,
+                    onTap: () => _goBranch(3),
                   ),
                 ),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _NavTabItem extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _NavTabItem({
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = active
+        ? AppTheme.primaryOrange
+        : (context.isDarkMode ? Colors.white60 : const Color(0xFF6B7280));
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(icon, size: 21.w, color: color),
+          SizedBox(height: 3.h),
+          Text(
+            label,
+            style: TextStyle(
+              fontFamily: 'Poppins',
+              fontSize: 10.5.sp,
+              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+              color: color,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
       ),
     );
   }

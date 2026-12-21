@@ -126,3 +126,85 @@ This project has undergone significant UI/UX refinement, including:
 
 ---
 *Created by Shivansh Jasathi - Building the future of Real Estate in India.*
+
+## Production setup
+
+### Configuration (no keys in source)
+
+The Google Maps Platform key is supplied at build time and is never committed.
+
+| Target | Where the key goes |
+| --- | --- |
+| Dart (Places, Directions, Translate) | `--dart-define-from-file=config/env.json` (copy `config/env.example.json`) |
+| Android | `MAPS_API_KEY=...` in `android/local.properties`, or the `MAPS_API_KEY` environment variable |
+| iOS | `GOOGLE_MAPS_API_KEY=...` in `ios/Flutter/Secrets.xcconfig` |
+| Web | `GOOGLE_MAPS_API_KEY=... tool/inject_web_maps_key.sh` after `flutter build web` |
+
+A key shipped in a client app can always be extracted, so restrict it in Google
+Cloud Console: Android by package name and SHA-1, iOS by bundle id, web by HTTP
+referrer, and limit it to the APIs the app uses. The key that was previously
+committed to this repository must be rotated.
+
+### Android release signing
+
+Create `android/key.properties` (git-ignored) next to your keystore:
+
+```properties
+storeFile=/absolute/path/to/upload-keystore.jks
+storePassword=...
+keyAlias=upload
+keyPassword=...
+```
+
+Without this file release builds fall back to debug signing so they still run
+locally, but Play Store will reject them. Release builds use R8 shrinking with
+`android/app/proguard-rules.pro`.
+
+```bash
+flutter build appbundle --release --dart-define-from-file=config/env.json
+```
+
+### Firebase rules and indexes
+
+`firestore.rules`, `storage.rules` and `firestore.indexes.json` are the source of
+truth. Deploy them with:
+
+```bash
+firebase deploy --only firestore:rules,firestore:indexes,storage
+```
+
+`storage.rules` reads Firestore to check listing ownership and chat membership;
+Firebase asks you to grant that permission the first time you deploy.
+
+Notes on the rules:
+- Listings can only be marked verified from the Firebase console or Admin SDK.
+- "Mask my phone number" (on by default) moves the number to
+  `users/{uid}/private/contact`, which only its owner can read. Profiles saved
+  before this change keep the number in the public document until the user next
+  saves their profile or toggles the setting.
+- Service-request attachments now upload to `service_requests/{kind}/{uid}/` and
+  chat photos to `chat_media/{chatId}/`.
+
+### Approving service providers
+
+A user who picks a partner role (builder, legal advisor, loan expert, etc.) sees an
+"Approval pending" screen and has no access to customer service requests until an
+admin approves them. To approve, open the user's document in `users/{uid}` in the
+Firebase console and set `providerApproved` to `true` (boolean). The app cannot
+write this field. Existing provider accounts need this once after the rules are deployed.
+
+### Email verification
+
+Email/password accounts must verify their email before using the app. Rent
+agreements are shared with a tenant only when the tenant signs in with the
+verified email the agreement was sent to (Google or email/password).
+
+### Tests
+
+```bash
+flutter analyze --no-fatal-infos
+flutter test
+cd test/rules && npm ci && npm test   # Firestore rules, needs Java 11+
+```
+
+CI (`.github/workflows/ci.yml`) runs all three on every pull request.

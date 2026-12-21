@@ -1,12 +1,13 @@
+import 'package:sampatti_bazar/core/router/auth_guard.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:sampatti_bazar/core/theme/app_theme.dart';
-import 'package:sampatti_bazar/features/auth/data/user_repository.dart';
-import 'package:sampatti_bazar/core/utils/routing_utils.dart';
 import 'package:sampatti_bazar/core/utils/responsive.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:sampatti_bazar/core/utils/routing_utils.dart';
+import 'package:sampatti_bazar/features/auth/data/auth_repository.dart';
+import 'package:sampatti_bazar/features/auth/data/user_repository.dart';
+import 'package:sampatti_bazar/shared/widgets/figma_components.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
@@ -19,39 +20,42 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   @override
   void initState() {
     super.initState();
-    _navigateToNext();
+    _checkAuth();
   }
 
-  Future<void> _navigateToNext() async {
-    // Try to get cached user for instant redirect
-    final cachedUser = await ref.read(userRepositoryProvider).getCachedUser();
-    
-    if (mounted && cachedUser != null) {
-      debugPrint('⚡ [SplashScreen] Found cached user: ${cachedUser.uid}, Redirecting immediately.');
-      RoutingUtils.navigateByRole(context, cachedUser.role);
+  Future<void> _checkAuth() async {
+    // Rules reject unverified password accounts, so skip the profile read.
+    if (ref.read(authRepositoryProvider).needsEmailVerification) {
+      if (mounted) context.go(verifyEmailRoute);
       return;
     }
 
-    // Wait for minimum splash duration if no cache (first time or force fetch)
-    await Future.delayed(const Duration(milliseconds: 1500));
-    
-    if (mounted) {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user == null) {
-        context.go('/login');
-      } else {
-        try {
-          final profile = await ref.read(userRepositoryProvider).getUser(user.uid);
-          if (mounted) {
-            if (profile == null) {
-              context.go('/onboarding');
-            } else {
-              RoutingUtils.navigateByRole(context, profile.role);
-            }
-          }
-        } catch (e) {
-          if (mounted) context.go('/login');
+    final cachedUser = await ref.read(userRepositoryProvider).getCachedUser();
+
+    if (cachedUser != null) {
+      if (!mounted) return;
+      RoutingUtils.navigateByRole(context, cachedUser);
+      return;
+    }
+
+    await Future.delayed(const Duration(milliseconds: 1200));
+    if (!mounted) return;
+
+    final user = ref.read(authRepositoryProvider).currentUser;
+    if (user == null) {
+      context.go('/welcome');
+    } else {
+      try {
+        final profile = await ref.read(userRepositoryProvider).getUser(user.uid);
+        if (!mounted) return;
+        if (profile == null) {
+          context.go('/onboarding');
+        } else {
+          RoutingUtils.navigateByRole(context, profile);
         }
+      } catch (e) {
+        if (!mounted) return;
+        context.go('/login');
       }
     }
   }
@@ -59,86 +63,29 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppTheme.primaryBlue,
+      backgroundColor: AppTheme.surfaceLight,
       body: SafeArea(
-        child: Column(
+        child: Stack(
           children: [
-            const Spacer(flex: 2),
-            // Logo Image / Icon
             Center(
-              child: Column(
-                children: [
-                  Icon(
-                    LucideIcons.house,
-                    size: 84.w,
-                    color: Colors.white,
-                  ),
-                  SizedBox(height: 24.h),
-                  Text(
-                    'SAMPATTI',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 32.sp,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -1,
-                    ),
-                  ),
-                  Text(
-                    'BAZAR',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 24.sp,
-                      fontWeight: FontWeight.w300,
-                      letterSpacing: 2,
-                    ),
-                  ),
-                ],
+              child: Image.asset(
+                FigmaAssets.splashLogo,
+                width: 224.w,
+                fit: BoxFit.contain,
               ),
             ),
-            const Spacer(flex: 2),
-            // Loading Section
-            Column(
-              children: [
-                SizedBox(
-                  width: 24.w,
-                  height: 24.h,
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 36.h,
+              child: Center(
+                child: SizedBox(
+                  width: 22.w,
+                  height: 22.w,
                   child: const CircularProgressIndicator(
-                    color: Colors.white,
-                    strokeWidth: 2,
+                    color: AppTheme.primaryOrange,
+                    strokeWidth: 2.2,
                   ),
-                ),
-                SizedBox(height: 24.h),
-                Text(
-                  'LOADING EXPERIENCE',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.8),
-                    fontSize: 10.sp,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 3,
-                  ),
-                ),
-                SizedBox(height: 12.h),
-                Container(
-                  width: 40.w,
-                  height: 1.h,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.3),
-                    borderRadius: BorderRadius.circular(1),
-                  ),
-                ),
-              ],
-            ),
-            SizedBox(height: 48.h),
-            // Footer
-            Padding(
-              padding: EdgeInsets.only(bottom: 16.0.h),
-              child: Text(
-                '© 2024 SAMPATTI BAZAR. ALL RIGHTS RESERVED.',
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.5),
-                  fontSize: 8.sp,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1,
                 ),
               ),
             ),

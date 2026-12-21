@@ -1,19 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:sampatti_bazar/core/theme/app_theme.dart';
+import 'package:sampatti_bazar/core/utils/currency_utils.dart';
+import 'package:sampatti_bazar/core/utils/responsive.dart';
+import 'package:sampatti_bazar/features/auth/data/user_repository.dart';
 import 'package:sampatti_bazar/features/properties/data/property_repository.dart';
 import 'package:sampatti_bazar/features/properties/domain/property_model.dart';
-import 'package:sampatti_bazar/l10n/app_localizations.dart';
-import 'package:sampatti_bazar/core/utils/responsive.dart';
-import 'package:sampatti_bazar/core/widgets/skeleton_loaders.dart';
-import 'package:url_launcher/url_launcher.dart';
-import 'package:liquid_pull_to_refresh/liquid_pull_to_refresh.dart';
-import 'package:feature_discovery/feature_discovery.dart';
-import 'package:sampatti_bazar/core/utils/currency_utils.dart';
 import 'package:sampatti_bazar/features/properties/presentation/widgets/property_map_view.dart';
+import 'package:sampatti_bazar/shared/widgets/figma_components.dart';
 
 class PropertyFeedScreen extends ConsumerStatefulWidget {
   const PropertyFeedScreen({super.key});
@@ -23,455 +19,296 @@ class PropertyFeedScreen extends ConsumerStatefulWidget {
 }
 
 class _PropertyFeedScreenState extends ConsumerState<PropertyFeedScreen> {
-  bool _showMapMode = false;
-  String _selectedCategory = 'All';
-  final List<String> _categories = ['All', 'Sell', 'Rent/Lease'];
-
-  // Advanced Filter State
-  String _selectedPropertyType = 'All';
-  String _selectedBedrooms = 'Any';
-  RangeValues _priceRange = const RangeValues(0, 100); // 0 to 100 on slider
-
-  final List<String> _propertyTypes = [
-    'All',
-    'Apartment',
-    'Villa',
-    'Penthouse',
-    'Studio',
-  ];
-  final List<String> _bedroomOptions = ['Any', '1+', '2+', '3+', '4+'];
   final TextEditingController _searchController = TextEditingController();
+  final ScrollController _gridController = ScrollController();
+  String _searchQuery = '';
+  String _selectedCategory = 'Buy';
+  String _selectedSort = 'Relevance';
+  bool _isMapView = false;
+
+  // Filter sheet state
+  String? _selectedBhk;
+  String? _selectedPropertyType;
+  RangeValues _priceRange = const RangeValues(0, 500);
+  bool _verifiedOnly = false;
+  bool _reraOnly = false;
+  bool _withPhotosOnly = false;
+
+  static const _categories = ['Buy', 'Rent', 'Plot'];
+  static const _sortOptions = [
+    'Relevance',
+    'Verified first',
+    'Newest first',
+    'Price: Low to High',
+    'Price: High to Low',
+    'Price per sq.ft',
+  ];
 
   @override
   void initState() {
     super.initState();
+    _gridController.addListener(_onGridScroll);
+  }
+
+  // Subscribes to the next page once the user nears the end of a full page.
+  void _onGridScroll() {
+    if (!_gridController.hasClients) return;
+    final position = _gridController.position;
+    if (position.pixels < position.maxScrollExtent - 400) return;
+    final loaded = ref.read(propertiesStreamProvider).value?.length ?? 0;
+    final limit = ref.read(propertyFeedLimitProvider);
+    if (loaded >= limit) {
+      ref.read(propertyFeedLimitProvider.notifier).loadMore();
+    }
   }
 
   @override
   void dispose() {
+    _gridController.dispose();
     _searchController.dispose();
     super.dispose();
   }
 
-  Future<void> _handleRefresh() async {
-    // Refresh properties stream
-    ref.invalidate(propertiesStreamProvider);
-    // Wait for the next data event (optional but good for UX)
-    await ref.read(propertiesStreamProvider.future);
-  }
+  List<PropertyModel> _applyFilters(List<PropertyModel> all) {
+    var list = all.where((p) {
+      final lt = p.type.toLowerCase();
+      final pt = p.propertyType.toLowerCase();
+      if (_selectedCategory == 'Rent' && !lt.contains('rent')) return false;
+      if (_selectedCategory == 'Plot' &&
+          !(pt.contains('plot') || pt.contains('land'))) {
+        return false;
+      }
+      if (_selectedCategory == 'Buy' && lt.contains('rent')) return false;
 
-  String _getLocalizedCategory(AppLocalizations l10n, String category) {
-    switch (category) {
-      case 'All':
-        return l10n.all;
-      case 'Sell':
-        return l10n.sell;
-      case 'Rent/Lease':
-        return l10n.rentLease;
-      default:
-        return category;
+      if (_searchQuery.isNotEmpty) {
+        final q = _searchQuery.toLowerCase();
+        final matches = p.title.toLowerCase().contains(q) ||
+            p.location.toLowerCase().contains(q) ||
+            (p.areaName?.toLowerCase().contains(q) ?? false) ||
+            p.city.toLowerCase().contains(q) ||
+            p.propertyType.toLowerCase().contains(q);
+        if (!matches) return false;
+      }
+
+      if (_selectedPropertyType != null) {
+        final tokens = _selectedPropertyType!
+            .toLowerCase()
+            .split('/')
+            .map((t) => t.trim())
+            .where((t) => t.isNotEmpty)
+            .toList();
+        final matchesType = tokens.any((t) => pt.contains(t));
+        if (!matchesType) return false;
+      }
+
+      if (_selectedBhk != null) {
+        final titleLower = p.title.toLowerCase();
+        if (_selectedBhk == '1 RK') {
+          final isRk = titleLower.contains('1 rk') ||
+              pt.contains('rk') ||
+              (p.bedrooms == 0 && titleLower.contains('studio'));
+          if (!isRk) return false;
+        } else if (_selectedBhk == '5+ BHK') {
+          final is5Plus = p.bedrooms >= 5 ||
+              titleLower.contains('5+ bhk') ||
+              titleLower.contains('4+ bhk');
+          if (!is5Plus) return false;
+        } else if (_selectedBhk == '4 BHK') {
+          final is4 = p.bedrooms == 4 ||
+              titleLower.contains('4 bhk') ||
+              titleLower.contains('4+ bhk');
+          if (!is4) return false;
+        } else {
+          final bhkNum =
+              int.tryParse(_selectedBhk!.replaceAll(RegExp(r'\D'), ''));
+          if (bhkNum != null &&
+              (p.bedrooms != bhkNum || titleLower.contains('1 rk'))) {
+            return false;
+          }
+        }
+      }
+
+      final priceLakhs = p.price / 100000.0;
+      if (priceLakhs < _priceRange.start ||
+          (_priceRange.end < 500 && priceLakhs > _priceRange.end)) {
+        return false;
+      }
+
+      if (_verifiedOnly && !p.isVerified) return false;
+      if (_reraOnly) {
+        final hasRera = p.isVerified ||
+            p.title.toLowerCase().contains('rera') ||
+            p.description.toLowerCase().contains('rera') ||
+            p.amenities.any((a) => a.toLowerCase().contains('rera'));
+        if (!hasRera) return false;
+      }
+      if (_withPhotosOnly && p.imageUrls.isEmpty) return false;
+      return true;
+    }).toList();
+
+    switch (_selectedSort) {
+      case 'Verified first':
+        list.sort((a, b) =>
+            (b.isVerified ? 1 : 0)
+                .compareTo(a.isVerified ? 1 : 0));
+        break;
+      case 'Newest first':
+        list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        break;
+      case 'Price: Low to High':
+        list.sort((a, b) => a.price.compareTo(b.price));
+        break;
+      case 'Price: High to Low':
+        list.sort((a, b) => b.price.compareTo(a.price));
+        break;
+      case 'Price per sq.ft':
+        list.sort((a, b) {
+          final aRate = a.areaSqFt > 0 ? a.price / a.areaSqFt : a.price;
+          final bRate = b.areaSqFt > 0 ? b.price / b.areaSqFt : b.price;
+          return aRate.compareTo(bRate);
+        });
+        break;
     }
+    return list;
   }
 
-  String _getLocalizedPropertyType(AppLocalizations l10n, String type) {
-    switch (type) {
-      case 'All':
-        return l10n.all;
-      case 'Apartment':
-        return l10n.apartment;
-      case 'Villa':
-        return l10n.villa;
-      case 'Penthouse':
-        return l10n.penthouse;
-      case 'Studio':
-        return l10n.studio;
-      case 'House/Villa':
-        return l10n.houseVilla;
-      case 'Plot':
-        return l10n.plot;
-      case 'PG':
-        return l10n.pg;
-      case 'Commercial':
-        return l10n.commercial;
-      default:
-        return type;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final propertiesAsync = ref.watch(propertiesStreamProvider);
-    final l10n = AppLocalizations.of(context)!;
-
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
-      appBar: AppBar(
-        backgroundColor: context.scaffoldColor,
-        elevation: 0,
-        leading: IconButton(
-          icon: Container(
-            padding: EdgeInsets.all(8.w),
-            decoration: BoxDecoration(
-              color: context.cardColor,
-              border: Border.all(color: context.borderColor),
-              borderRadius: BorderRadius.circular(12.sp),
-            ),
-            child: Icon(
-              LucideIcons.chevronLeft,
-              color: context.iconColor,
-              size: 16.w,
-            ),
-          ),
-          onPressed: () => context.pop(),
-        ),
-        title: Text(
-          l10n.propertiesTitle,
-          style: TextStyle(
-            fontWeight: FontWeight.w900,
-            color: context.primaryTextColor,
-            fontSize: 20.sp,
-            fontFamily: 'Poppins',
-          ),
-        ),
-        centerTitle: false,
+  void _openSortSheet() {
+    String tempSort = _selectedSort;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: context.cardColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24.w)),
       ),
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () {
-          setState(() {
-            _showMapMode = !_showMapMode;
-          });
-        },
-        backgroundColor: AppTheme.primaryBlue,
-        icon: Icon(
-          _showMapMode ? LucideIcons.list : LucideIcons.map,
-          color: Colors.white,
-        ),
-        label: Text(
-          _showMapMode ? 'List View' : 'Map View',
-          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-        ),
-      ),
-      body: Column(
-        children: [
-          // Floating Search Bar
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
-            child: Container(
-              height: 56.h,
-              decoration: BoxDecoration(
-                color: context.cardColor,
-                borderRadius: BorderRadius.circular(28.sp), // More rounded "flowing" design
-                border: Border.all(color: context.borderColor, width: 1.2.w),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.08),
-                    blurRadius: 20,
-                    offset: const Offset(0, 10),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  SizedBox(width: 20.w),
-                  DescribedFeatureOverlay(
-                    featureId: 'search_feature_id',
-                    tapTarget: Icon(LucideIcons.search, color: Colors.white),
-                    contentLocation: ContentLocation.below,
-                    title: Text(
-                      l10n.smartSearch,
-                      style: TextStyle(
-                        fontSize: 20.sp,
-                        fontWeight: FontWeight.w900,
-                        color: Colors.white,
-                        letterSpacing: -0.5,
-                      ),
-                    ),
-                    description: Text(
-                      l10n.smartSearchDesc,
-                      style: TextStyle(
-                        fontSize: 14.sp,
-                        color: Colors.white.withValues(alpha: 0.95),
-                        height: 1.4,
-                      ),
-                    ),
-                    backgroundColor: AppTheme.primaryBlue,
-                    targetColor: Colors.white,
-                    textColor: Colors.white,
-                    child: Icon(
-                      LucideIcons.search,
-                      color: AppTheme.primaryBlue,
-                      size: 20.w,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SafeArea(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(18.w, 12.h, 18.w, 18.h),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40.w,
+                    height: 4.h,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFD1D5DB),
+                      borderRadius: BorderRadius.circular(10.w),
                     ),
                   ),
-                  SizedBox(width: 12.w),
-                  Expanded(
-                    child: TextField(
-                      controller: _searchController,
-                      onChanged: (_) => setState(() {}),
-                      decoration: InputDecoration(
-                        hintText: l10n.searchHint,
-                        hintStyle: TextStyle(
-                          color: context.secondaryTextColor.withValues(alpha: 0.4),
-                          fontSize: 14.sp,
-                          fontWeight: FontWeight.w500,
-                        ),
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        errorBorder: InputBorder.none,
-                        disabledBorder: InputBorder.none,
-                        isDense: true,
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                      style: TextStyle(
-                        color: context.primaryTextColor,
-                        fontSize: 14.sp,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                ),
+                SizedBox(height: 16.h),
+                Text(
+                  'Sort By',
+                  style: TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 17.sp,
+                    fontWeight: FontWeight.w700,
+                    color: ctx.primaryTextColor,
                   ),
-                  if (_searchController.text.isNotEmpty)
-                    Padding(
-                      padding: EdgeInsets.only(right: 8.w),
-                      child: GestureDetector(
-                        onTap: () {
-                          _searchController.clear();
-                          setState(() {});
-                        },
-                        child: Icon(LucideIcons.x, color: context.secondaryTextColor, size: 16.sp),
-                      ),
-                    ),
-                  Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12.h),
-                    child: VerticalDivider(
-                      width: 1.w,
-                      thickness: 1.w,
-                      color: context.borderColor,
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: () => _showFilterSheet(context, l10n),
-                    child: DescribedFeatureOverlay(
-                      featureId: 'filter_feature_id',
-                      tapTarget: Icon(LucideIcons.slidersHorizontal, color: Colors.white),
-                      contentLocation: ContentLocation.below,
-                      title: Text(
-                        l10n.refineSearch,
-                        style: TextStyle(
-                          fontSize: 20.sp,
-                          fontWeight: FontWeight.w900,
-                          color: Colors.white,
-                          letterSpacing: -0.5,
-                        ),
-                      ),
-                      description: Text(
-                        l10n.refineSearchDesc,
-                        style: TextStyle(
-                          fontSize: 14.sp,
-                          color: Colors.white.withValues(alpha: 0.95),
-                          height: 1.4,
-                        ),
-                      ),
-                      backgroundColor: AppTheme.primaryBlue,
-                      targetColor: Colors.white,
-                      textColor: Colors.white,
-                      child: Container(
-                        padding: EdgeInsets.symmetric(horizontal: 16.w),
-                        child: Icon(
-                          LucideIcons.slidersHorizontal,
-                          color: context.primaryTextColor,
-                          size: 18.sp,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-
-          // Featured Header
-          if (!_showMapMode)
-            Padding(
-              padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 4.h),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    l10n.featuredCollections,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w900,
-                      fontSize: 22.sp,
-                      color: context.primaryTextColor,
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () {},
-                    child: Text(
-                      l10n.seeAll,
-                      style: TextStyle(
-                        color: AppTheme.primaryBlue,
-                        fontWeight: FontWeight.w900,
-                        fontSize: 13.sp,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-          // Property Cards
-          Expanded(
-            child: propertiesAsync.when(
-              data: (properties) {
-                final filtered = properties.where((p) {
-                  // Category Filter (Sell/Rent)
-                  if (_selectedCategory != 'All' &&
-                      p.type != _selectedCategory) {
-                    return false;
-                  }
-
-                  // Property Type Filter
-                  if (_selectedPropertyType != 'All' &&
-                      p.propertyType != _selectedPropertyType) {
-                    return false;
-                  }
-
-                  // Bedrooms Filter
-                  if (_selectedBedrooms != 'Any') {
-                    final requiredBeds =
-                        int.tryParse(_selectedBedrooms.replaceAll('+', '')) ??
-                        0;
-                    if (p.bedrooms < requiredBeds) {
-                      return false;
-                    }
-                  }
-
-                  // Price Filter logic
-                  // 1 unit = 10 Lakhs = 1,000,000
-                  final minPrice = _priceRange.start * 1000000;
-                  final maxPrice = _priceRange.end * 1000000;
-
-                  if (p.price < minPrice) {
-                    return false;
-                  }
-                  if (_priceRange.end < 100 && p.price > maxPrice) {
-                    return false;
-                  }
-
-                  // Search Query Filter
-                  if (_searchController.text.isNotEmpty) {
-                    final query = _searchController.text.toLowerCase();
-                    final matchesTitle = p.title.toLowerCase().contains(query);
-                    final matchesLocation = p.location.toLowerCase().contains(
-                      query,
-                    );
-                    final matchesCity = p.city.toLowerCase().contains(query);
-                    if (!matchesTitle && !matchesLocation && !matchesCity) {
-                      return false;
-                    }
-                  }
-
-                  return true;
-                }).toList();
-
-                if (filtered.isEmpty) {
-                  return Center(
-                    child: Text(
-                      l10n.noPropertiesMatch,
-                      style: TextStyle(
-                        color: context.secondaryTextColor,
-                        fontSize: 14.sp,
-                      ),
-                    ),
-                  );
-                }
-
-                if (_showMapMode) {
-                  return PropertyMapView(properties: filtered);
-                }
-
-                if (context.isMobile) {
-                  return LiquidPullToRefresh(
-                    onRefresh: _handleRefresh,
-                    color: AppTheme.primaryBlue,
-                    backgroundColor: context.scaffoldColor,
-                    showChildOpacityTransition: false,
-                    child: ListView.builder(
+                ),
+                SizedBox(height: 12.h),
+                ..._sortOptions.map((opt) {
+                  final selected = tempSort == opt;
+                  return GestureDetector(
+                    onTap: () => setSheetState(() => tempSort = opt),
+                    child: Container(
+                      margin: EdgeInsets.only(bottom: 10.h),
                       padding: EdgeInsets.symmetric(
-                        horizontal: 16.w,
-                        vertical: 8.h,
+                        horizontal: 14.w,
+                        vertical: 13.h,
                       ),
-                      itemCount: filtered.length,
-                      itemBuilder: (context, index) {
-                        return Padding(
-                          padding: EdgeInsets.only(bottom: 24.h),
-                          child:
-                              _buildPropertyCard(context, filtered[index], l10n),
-                        );
-                      },
+                      decoration: BoxDecoration(
+                        color: ctx.cardColor,
+                        borderRadius: BorderRadius.circular(12.w),
+                        border: Border.all(
+                          color: selected
+                              ? AppTheme.primaryOrange
+                              : (ctx.isDarkMode
+                                  ? ctx.borderColor
+                                  : const Color(0xFFECE6E0)),
+                          width: selected ? 1.4 : 1,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 18.w,
+                            height: 18.w,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: selected
+                                    ? AppTheme.primaryOrange
+                                    : const Color(0xFFD1D5DB),
+                                width: 1.5,
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: selected
+                                ? Container(
+                                    width: 10.w,
+                                    height: 10.w,
+                                    decoration: const BoxDecoration(
+                                      color: AppTheme.primaryOrange,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  )
+                                : null,
+                          ),
+                          SizedBox(width: 12.w),
+                          Text(
+                            opt,
+                            style: TextStyle(
+                              fontFamily: 'Poppins',
+                              fontSize: 13.5.sp,
+                              fontWeight:
+                                  selected ? FontWeight.w600 : FontWeight.w400,
+                              color: ctx.primaryTextColor,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   );
-                }
-
-                final crossAxisCount = context.isTablet ? 2 : 3;
-                final itemHeight = 420.h;
-
-                return LiquidPullToRefresh(
-                  onRefresh: _handleRefresh,
-                  color: AppTheme.primaryBlue,
-                  backgroundColor: context.scaffoldColor,
-                  showChildOpacityTransition: false,
-                  child: GridView.builder(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: 16.w,
-                      vertical: 8.h,
-                    ),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: crossAxisCount,
-                      crossAxisSpacing: 16.w,
-                      mainAxisSpacing: 24.h,
-                      mainAxisExtent: itemHeight,
-                    ),
-                    itemCount: filtered.length,
-                    itemBuilder: (context, index) {
-                      return _buildPropertyCard(context, filtered[index], l10n);
+                }),
+                SizedBox(height: 8.h),
+                SizedBox(
+                  width: double.infinity,
+                  height: 46.h,
+                  child: ElevatedButton(
+                    onPressed: () {
+                      setState(() => _selectedSort = tempSort);
+                      Navigator.of(ctx).pop();
                     },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.primaryOrange,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(26.w),
+                      ),
+                    ),
+                    child: const Text('Apply'),
                   ),
-                );
-              },
-              loading: () => ListView.builder(
-                padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 16.h),
-                itemCount: 3,
-                itemBuilder: (context, index) => Padding(
-                  padding: EdgeInsets.only(bottom: 24.h),
-                  child: const PropertyCardSkeleton(),
                 ),
-              ),
-              error: (err, stack) => Center(
-                child: Text(
-                  'Error: $err',
-                  style: const TextStyle(color: Colors.red),
-                ),
-              ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
 
-
-  void _showFilterSheet(BuildContext context, AppLocalizations l10n) {
-    // Local state for the modal until "Apply" is pressed
-    String tempCategory = _selectedCategory;
-    String tempType = _selectedPropertyType;
-    String tempBedrooms = _selectedBedrooms;
-    RangeValues tempPriceRange = _priceRange;
+  void _openFilterSheet() {
+    String? tempBhk = _selectedBhk;
+    String? tempType = _selectedPropertyType;
+    RangeValues tempRange = _priceRange;
+    bool tempVerified = _verifiedOnly;
+    bool tempRera = _reraOnly;
+    bool tempPhotos = _withPhotosOnly;
 
     showModalBottomSheet(
       context: context,
@@ -480,563 +317,583 @@ class _PropertyFeedScreenState extends ConsumerState<PropertyFeedScreen> {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24.w)),
       ),
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (BuildContext context, StateSetter setModalState) {
-            return Padding(
-              padding: EdgeInsets.all(24.0.w),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        l10n.filterProperties,
-                        style: TextStyle(
-                          fontSize: 24.sp,
-                          fontWeight: FontWeight.w900,
-                          color: context.primaryTextColor,
-                        ),
-                      ),
-                      IconButton(
-                        icon: Icon(LucideIcons.x, size: 20.w),
-                        onPressed: () => Navigator.pop(context),
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: 32.h),
-                  Text(
-                    l10n.categories,
-                    style: TextStyle(
-                      fontSize: 12.sp,
-                      fontWeight: FontWeight.bold,
-                      color: context.secondaryTextColor,
-                      letterSpacing: 1,
-                    ),
-                  ),
-                  SizedBox(height: 12.h),
-                  Wrap(
-                    spacing: 12.h,
-                    runSpacing: 12,
-                    children: _categories.map((cat) {
-                      final isSelected = tempCategory == cat;
-                      return _buildModalChoiceChip(
-                        label: _getLocalizedCategory(l10n, cat),
-                        isSelected: isSelected,
-                        onSelected: (val) {
-                          if (val) setModalState(() => tempCategory = cat);
-                        },
-                      );
-                    }).toList(),
-                  ),
-                  SizedBox(height: 40.h),
-                  Text(
-                    l10n.propertyType,
-                    style: TextStyle(
-                      fontSize: 12.sp,
-                      fontWeight: FontWeight.bold,
-                      color: context.secondaryTextColor,
-                      letterSpacing: 1,
-                    ),
-                  ),
-                  SizedBox(height: 12.h),
-                  Wrap(
-                    spacing: 12.h,
-                    runSpacing: 12,
-                    children: _propertyTypes.map((type) {
-                      final isSelected = tempType == type;
-                      return _buildModalChoiceChip(
-                        label: _getLocalizedPropertyType(l10n, type),
-                        isSelected: isSelected,
-                        onSelected: (val) {
-                          if (val) setModalState(() => tempType = type);
-                        },
-                      );
-                    }).toList(),
-                  ),
-
-                  SizedBox(height: 40.h),
-                  Text(
-                    l10n.priceRangeLabel,
-                    style: TextStyle(
-                      fontSize: 12.sp,
-                      fontWeight: FontWeight.bold,
-                      color: context.secondaryTextColor,
-                      letterSpacing: 1,
-                    ),
-                  ),
-                  SizedBox(height: 12.h),
-                  RangeSlider(
-                    values: tempPriceRange,
-                    min: 0,
-                    max: 100, // 0 to 10 Cr+
-                    activeColor: AppTheme.primaryBlue,
-                    inactiveColor: context.borderColor,
-                    onChanged: (values) {
-                      setModalState(() {
-                        tempPriceRange = values;
-                      });
-                    },
-                  ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        CurrencyUtils.formatPrice(tempPriceRange.start * 1000000),
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: context.primaryTextColor,
-                        ),
-                      ),
-                      Text(
-                        tempPriceRange.end >= 100
-                            ? '${CurrencyUtils.formatPrice(tempPriceRange.end * 1000000)}+'
-                            : CurrencyUtils.formatPrice(tempPriceRange.end * 1000000),
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: context.primaryTextColor,
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  SizedBox(height: 40.h),
-                  Text(
-                    l10n.bedroomsLabel,
-                    style: TextStyle(
-                      fontSize: 12.sp,
-                      fontWeight: FontWeight.bold,
-                      color: context.secondaryTextColor,
-                      letterSpacing: 1,
-                    ),
-                  ),
-                  SizedBox(height: 12.h),
-                  Wrap(
-                    spacing: 12.h,
-                    runSpacing: 12,
-                    children: _bedroomOptions.map((beds) {
-                      final isSelected = tempBedrooms == beds;
-                      return _buildModalChoiceChip(
-                        label: beds == 'Any' ? l10n.any : beds,
-                        isSelected: isSelected,
-                        onSelected: (val) {
-                          if (val) setModalState(() => tempBedrooms = beds);
-                        },
-                      );
-                    }).toList(),
-                  ),
-                  SizedBox(height: 48.h),
-
-                  SizedBox(
-                    width: double.infinity,
-                    height: 56.h,
-                    child: ElevatedButton(
-                      onPressed: () {
-                        setState(() {
-                          _selectedCategory = tempCategory;
-                          _selectedPropertyType = tempType;
-                          _selectedBedrooms = tempBedrooms;
-                          _priceRange = tempPriceRange;
-                        });
-                        Navigator.pop(context);
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Theme.of(context).colorScheme.primary,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12.w),
-                        ),
-                      ),
-                      child: Text(
-                        l10n.applyFilters,
-                        style: TextStyle(
-                          fontSize: 16.sp,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                    ),
-                  ),
-                  SizedBox(height: 24.h),
-                ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.88,
+          maxChildSize: 0.95,
+          builder: (_, scrollController) => Column(
+            children: [
+              FigmaWarmHeader(
+                title: 'Filter',
+                onBack: () => Navigator.of(ctx).pop(),
               ),
-            );
-          },
-        );
-      },
-    );
-  }
+              Expanded(
+                child: ListView(
+                  controller: scrollController,
+                  padding: EdgeInsets.all(16.w),
+                  children: [
+                    // Budget
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Budget',
+                          style: TextStyle(
+                            fontFamily: 'Poppins',
+                            fontSize: 14.5.sp,
+                            fontWeight: FontWeight.w600,
+                            color: ctx.primaryTextColor,
+                          ),
+                        ),
+                        Text(
+                          '₹${tempRange.start.toInt()} L – ${tempRange.end >= 500 ? '₹5 Cr+' : '₹${tempRange.end.toInt()} L'}',
+                          style: TextStyle(
+                            fontFamily: 'Poppins',
+                            fontSize: 12.sp,
+                            color: ctx.secondaryTextColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                    RangeSlider(
+                      values: tempRange,
+                      min: 0,
+                      max: 500,
+                      divisions: 50,
+                      activeColor: AppTheme.primaryOrange,
+                      inactiveColor: const Color(0xFFEAE4DE),
+                      labels: RangeLabels(
+                        '₹${tempRange.start.toInt()} L',
+                        tempRange.end >= 500
+                            ? '₹5 Cr+'
+                            : '₹${tempRange.end.toInt()} L',
+                      ),
+                      onChanged: (v) => setSheetState(() => tempRange = v),
+                    ),
+                    SizedBox(height: 14.h),
 
-  Widget _buildModalChoiceChip({
-    required String label,
-    required bool isSelected,
-    required Function(bool) onSelected,
-  }) {
-    return ChoiceChip(
-      label: Text(label),
-      selected: isSelected,
-      onSelected: onSelected,
-      labelStyle: TextStyle(
-        color: isSelected ? Colors.white : context.primaryTextColor,
-        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-      ),
-      backgroundColor: context.cardColor,
-      selectedColor: AppTheme.primaryBlue,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20.w),
-        side: BorderSide(
-          color: isSelected ? AppTheme.primaryBlue : context.borderColor,
-        ),
-      ),
-      padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 10.h),
-    );
-  }
-
-  Widget _buildPropertyCard(
-    BuildContext context,
-    PropertyModel property,
-    AppLocalizations l10n,
-  ) {
-    return GestureDetector(
-      onTap: () => context.push('/properties/detail/${property.id}'),
-      child: Container(
-        margin: EdgeInsets.only(bottom: context.isMobile ? 12.h : 0),
-        decoration: BoxDecoration(
-          color: context.cardColor,
-          borderRadius: BorderRadius.circular(24.sp), // More rounded iOS style
-          border: Border.all(color: context.borderColor, width: 1.5.w),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.08), // Softer, pro shadow
-              blurRadius: 15,
-              offset: const Offset(0, 8),
-            ),
-          ],
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Image Section
-            Stack(
-              children: [
-                Hero(
-                  tag: 'property_image_${property.id}',
-                  child: CachedNetworkImage(
-                    imageUrl: property.imageUrls.isNotEmpty
-                        ? property.imageUrls.first
-                        : 'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?w=800&q=80',
-                    height: 240.h,
-                    width: double.infinity,
-                    fit: BoxFit.cover,
-                    memCacheHeight: 400.h
-                        .toInt(), // Performance: Limit memory cache size
-                    memCacheWidth: 600.w.toInt(), // Responsive cache width
-                    placeholder: (context, url) =>
-                        Container(color: context.cardColor),
-                  ),
-                ),
-                // Gradient Overlay for text readability
-                Positioned.fill(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.transparent,
-                          Colors.black.withValues(alpha: 0.7),
-                        ],
-                        stops: const [0.4, 1.0],
+                    // BHK
+                    Text(
+                      'BHK',
+                      style: TextStyle(
+                        fontFamily: 'Poppins',
+                        fontSize: 14.5.sp,
+                        fontWeight: FontWeight.w600,
+                        color: ctx.primaryTextColor,
                       ),
                     ),
-                  ),
-                ),
-                if (property.activeDiscountedPrice != null && property.activeDiscountedPrice! > 0)
-                  Positioned(
-                    top: 16.h,
-                    right: 16.w,
-                    child: Container(
-                      padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 6.h),
-                      decoration: BoxDecoration(
-                        color: Colors.red,
-                        borderRadius: BorderRadius.circular(20.sp),
+                    SizedBox(height: 10.h),
+                    Wrap(
+                      spacing: 8.w,
+                      runSpacing: 8.h,
+                      children:
+                          ['1 RK', '1 BHK', '2 BHK', '3 BHK', '4 BHK', '5+ BHK']
+                              .map((b) {
+                        final sel = tempBhk == b;
+                        return _FilterPill(
+                          label: b,
+                          selected: sel,
+                          onTap: () => setSheetState(
+                            () => tempBhk = sel ? null : b,
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                    SizedBox(height: 18.h),
+
+                    // Property Type
+                    Text(
+                      'Property Type',
+                      style: TextStyle(
+                        fontFamily: 'Poppins',
+                        fontSize: 14.5.sp,
+                        fontWeight: FontWeight.w600,
+                        color: ctx.primaryTextColor,
                       ),
-                      child: Text(
-                        'SALE',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 10.sp,
-                          fontWeight: FontWeight.w900,
+                    ),
+                    SizedBox(height: 10.h),
+                    Wrap(
+                      spacing: 8.w,
+                      runSpacing: 8.h,
+                      children: [
+                        'Apartment',
+                        'Independent House',
+                        'Villa',
+                        'Plot / Land',
+                        'Commercial',
+                        'Farm House',
+                      ].map((t) {
+                        final sel = tempType == t;
+                        return _FilterPill(
+                          label: t,
+                          selected: sel,
+                          onTap: () => setSheetState(
+                            () => tempType = sel ? null : t,
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                    SizedBox(height: 18.h),
+
+                    // Verification Card
+                    Text(
+                      'Verification',
+                      style: TextStyle(
+                        fontFamily: 'Poppins',
+                        fontSize: 14.5.sp,
+                        fontWeight: FontWeight.w600,
+                        color: ctx.primaryTextColor,
+                      ),
+                    ),
+                    SizedBox(height: 10.h),
+                    Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 14.w,
+                        vertical: 4.h,
+                      ),
+                      decoration: BoxDecoration(
+                        color: ctx.cardColor,
+                        borderRadius: BorderRadius.circular(14.w),
+                        border: Border.all(
+                          color: ctx.isDarkMode
+                              ? ctx.borderColor
+                              : const Color(0xFFECE6E0),
                         ),
                       ),
+                      child: Column(
+                        children: [
+                          _FilterSwitchRow(
+                            label: 'Verified properties only',
+                            value: tempVerified,
+                            onChanged: (v) =>
+                                setSheetState(() => tempVerified = v),
+                          ),
+                          _FilterSwitchRow(
+                            label: 'RERA registered projects',
+                            value: tempRera,
+                            onChanged: (v) => setSheetState(() => tempRera = v),
+                          ),
+                          _FilterSwitchRow(
+                            label: 'With photos',
+                            value: tempPhotos,
+                            onChanged: (v) =>
+                                setSheetState(() => tempPhotos = v),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                // Top Tags
-                Positioned(
-                  top: 16.h,
-                  left: 16.w,
+                    SizedBox(height: 24.h),
+                  ],
+                ),
+              ),
+              // Bottom Clear | Apply bar matching Figma
+              Container(
+                padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 18.h),
+                decoration: BoxDecoration(
+                  color: ctx.cardColor,
+                  border: Border(top: BorderSide(color: ctx.borderColor)),
+                ),
+                child: SafeArea(
+                  top: false,
                   child: Row(
                     children: [
-                      if (property.isZeroBrokerage)
-                        Container(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 10.w,
-                            vertical: 6.h,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.primary.withValues(alpha: 0.85),
-                            borderRadius: BorderRadius.circular(8.sp),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                LucideIcons.star,
-                                color: Colors.white,
-                                size: 12.sp,
-                                fill: 1.0,
-                              ),
-                              SizedBox(width: 6.w),
-                              Text(
-                                l10n.zeroBrokerageTag,
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10.sp,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: 0.5,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      if (property.isZeroBrokerage && property.isVerified)
-                        SizedBox(width: 8.w),
-                      if (property.isVerified)
-                        Container(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 10.w,
-                            vertical: 6.h,
-                          ),
-                          decoration: BoxDecoration(
-                            color: context.scaffoldColor.withValues(
-                              alpha: 0.95,
-                            ),
-                            borderRadius: BorderRadius.circular(8.sp),
-                            border: Border.all(color: context.borderColor),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                LucideIcons.badgeCheck,
-                                color: AppTheme.primaryBlue,
-                                size: 12.sp,
-                              ),
-                              SizedBox(width: 6.w),
-                              Text(
-                                l10n.verifiedTag,
-                                style: TextStyle(
-                                  color: context.primaryTextColor,
-                                  fontSize: 10.sp,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: 0.5,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      SizedBox(width: 8.w),
-                      Container(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: 10.w,
-                          vertical: 6.h,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.orange.withValues(alpha: 0.9),
-                          borderRadius: BorderRadius.circular(8.sp),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              LucideIcons.flame,
-                              color: Colors.white,
-                              size: 12.sp,
-                            ),
-                            SizedBox(width: 6.w),
-                            Text(
-                              "HOT SALE",
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 10.sp,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 0.5,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                // Title and Location
-                Positioned(
-                  bottom: 16.h,
-                  left: 16.w,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        property.title,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 20.sp,
-                        ),
-                      ),
-                      SizedBox(height: 4.h),
-                      InkWell(
-                        onTap: () async {
-                          final Uri url;
-                          if (property.latitude != null && property.longitude != null) {
-                            url = Uri.parse(
-                              'https://www.google.com/maps/search/?api=1&query=${property.latitude},${property.longitude}',
-                            );
-                          } else {
-                            final query = Uri.encodeComponent(
-                              '${property.location}, ${property.city}',
-                            );
-                            url = Uri.parse(
-                              'https://www.google.com/maps/search/?api=1&query=$query',
-                            );
-                          }
-                          if (await canLaunchUrl(url)) {
-                            await launchUrl(url);
-                          }
-                        },
-                        child: Row(
-                          children: [
-                            Icon(
-                              LucideIcons.mapPin,
-                              color: Colors.white70,
-                              size: 16.sp,
-                            ),
-                            SizedBox(width: 6.w),
-                            Text(
-                              property.city,
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 13.sp,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            SizedBox(width: 4.w),
-                            Icon(
-                              LucideIcons.externalLink,
-                              color: Colors.white54,
-                              size: 10.sp,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            // Details Section
-            Padding(
-              padding: EdgeInsets.all(20.0.w),
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              l10n.askingPrice.toUpperCase(),
-                              style: TextStyle(
-                                color: context.secondaryTextColor,
-                                fontSize: 9.sp,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 1.2,
+                        child: SizedBox(
+                          height: 44.h,
+                          child: OutlinedButton(
+                            onPressed: () {
+                              setSheetState(() {
+                                tempBhk = null;
+                                tempType = null;
+                                tempRange = const RangeValues(0, 500);
+                                tempVerified = false;
+                                tempRera = false;
+                                tempPhotos = false;
+                              });
+                            },
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: ctx.primaryTextColor,
+                              side: BorderSide(color: ctx.borderColor),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(24.w),
                               ),
                             ),
-                            Wrap(
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              spacing: 8.w,
+                            child: const Text('Clear'),
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: 12.w),
+                      Expanded(
+                        child: SizedBox(
+                          height: 44.h,
+                          child: ElevatedButton(
+                            onPressed: () {
+                              setState(() {
+                                _selectedBhk = tempBhk;
+                                _selectedPropertyType = tempType;
+                                _priceRange = tempRange;
+                                _verifiedOnly = tempVerified;
+                                _reraOnly = tempRera;
+                                _withPhotosOnly = tempPhotos;
+                              });
+                              Navigator.of(ctx).pop();
+                            },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.primaryOrange,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(24.w),
+                              ),
+                            ),
+                            child: const Text('Apply'),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = context.isDarkMode;
+    final propertiesAsync = ref.watch(propertiesStreamProvider);
+    final user = ref.watch(currentUserDataProvider).value;
+    final savedAsync = user != null
+        ? ref.watch(savedPropertiesProvider(user.uid))
+        : const AsyncValue<List<PropertyModel>>.data([]);
+    final savedIds =
+        savedAsync.value?.map((p) => p.id).toSet() ?? <String>{};
+    final city = (user?.location != null && user!.location!.isNotEmpty)
+        ? user.location!
+        : 'Indore';
+
+    return Scaffold(
+      backgroundColor: context.scaffoldColor,
+      body: Column(
+        children: [
+          // Exact Figma Explore Properties Wave Header + Orange Map Circle Button
+          FigmaWarmHeader(
+            title: _isMapView ? 'Map View' : 'Explore Properties',
+            showBack: _isMapView,
+            onBack: () => setState(() => _isMapView = false),
+            tall: !_isMapView,
+            trailing: _isMapView
+                ? null
+                : FigmaMapCircleButton(
+                    isMapActive: _isMapView,
+                    onTap: () => setState(() => _isMapView = !_isMapView),
+                  ),
+            bottom: FigmaSearchBar(
+              hint: 'Search homes, plots, localities...',
+              controller: _searchController,
+              onChanged: (v) => setState(() => _searchQuery = v),
+              onFilterTap: _openFilterSheet,
+            ),
+          ),
+
+          if (!_isMapView) ...[
+            // Exact Figma Buy | Rent | Plot Rounded White Pill Bar
+            Padding(
+              padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 10.h),
+              child: Container(
+                padding: EdgeInsets.all(5.w),
+                decoration: BoxDecoration(
+                  color: isDark ? AppTheme.cardDark : Colors.white,
+                  borderRadius: BorderRadius.circular(14.w),
+                  border: Border.all(
+                    color: isDark
+                        ? context.borderColor
+                        : const Color(0xFFF0EAE4),
+                  ),
+                ),
+                child: Row(
+                  children: _categories.map((cat) {
+                    final sel = _selectedCategory == cat;
+                    return Expanded(
+                      child: GestureDetector(
+                        onTap: () => setState(() => _selectedCategory = cat),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          height: 36.h,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: sel
+                                ? AppTheme.primaryOrange
+                                : (isDark
+                                    ? Colors.transparent
+                                    : const Color(0xFFFFFAF7)),
+                            borderRadius: BorderRadius.circular(10.w),
+                          ),
+                          child: Text(
+                            cat,
+                            style: TextStyle(
+                              fontFamily: 'Poppins',
+                              fontSize: 13.sp,
+                              fontWeight:
+                                  sel ? FontWeight.w600 : FontWeight.w500,
+                              color: sel
+                                  ? Colors.white
+                                  : context.primaryTextColor,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ),
+          ],
+
+          // Results / Map
+          Expanded(
+            child: propertiesAsync.when(
+              skipLoadingOnReload: true,
+              loading: () => const Center(
+                child: CircularProgressIndicator(color: AppTheme.primaryOrange),
+              ),
+              error: (_, _) => Center(
+                child: Text(
+                  'Unable to load properties',
+                  style: TextStyle(
+                    fontFamily: 'Poppins',
+                    color: context.secondaryTextColor,
+                  ),
+                ),
+              ),
+              data: (allProps) {
+                final filtered = _applyFilters(allProps);
+                // No grid to scroll (nothing matched, or map view): keep
+                // widening the window so older matches are not missed.
+                final limit = ref.watch(propertyFeedLimitProvider);
+                if ((filtered.isEmpty || _isMapView) &&
+                    allProps.length >= limit &&
+                    limit < PropertyFeedLimit.maxAutoLoad) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) {
+                      ref.read(propertyFeedLimitProvider.notifier).loadMore();
+                    }
+                  });
+                }
+
+                if (_isMapView) {
+                  return PropertyMapView(properties: filtered);
+                }
+
+                return Column(
+                  children: [
+                    // Count + Orange Sort trigger row matching Figma
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(16.w, 2.h, 16.w, 10.h),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            '${filtered.length} properties in $city',
+                            style: TextStyle(
+                              fontFamily: 'Poppins',
+                              fontSize: 11.5.sp,
+                              color: context.secondaryTextColor,
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: _openSortSheet,
+                            child: Row(
                               children: [
-                                if (property.activeDiscountedPrice != null && property.activeDiscountedPrice! > 0) ...[
-                                  Text(
-                                    CurrencyUtils.formatPrice(property.activeDiscountedPrice!),
-                                    style: TextStyle(
-                                      color: AppTheme.primaryBlue,
-                                      fontSize: 20.sp,
-                                      fontWeight: FontWeight.w900,
-                                      letterSpacing: -0.5,
-                                    ),
+                                Icon(
+                                  LucideIcons.arrowUpDown,
+                                  size: 14.w,
+                                  color: AppTheme.primaryOrange,
+                                ),
+                                SizedBox(width: 4.w),
+                                Text(
+                                  'Sort: $_selectedSort',
+                                  style: TextStyle(
+                                    fontFamily: 'Poppins',
+                                    fontSize: 12.sp,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppTheme.primaryOrange,
                                   ),
-                                  Text(
-                                    CurrencyUtils.formatPrice(property.price),
-                                    style: TextStyle(
-                                      color: Colors.grey,
-                                      fontSize: 11.sp,
-                                      fontWeight: FontWeight.w500,
-                                      decoration: TextDecoration.lineThrough,
-                                    ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: filtered.isEmpty
+                          ? Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    LucideIcons.searchX,
+                                    size: 38.w,
+                                    color: AppTheme.primaryOrange,
                                   ),
-                                ] else ...[
+                                  SizedBox(height: 10.h),
                                   Text(
-                                    CurrencyUtils.formatPrice(property.price),
+                                    'No matching properties found',
                                     style: TextStyle(
-                                      color: AppTheme.primaryBlue,
-                                      fontSize: 20.sp,
-                                      fontWeight: FontWeight.w900,
-                                      letterSpacing: -0.5,
+                                      fontFamily: 'Poppins',
+                                      fontSize: 14.sp,
+                                      fontWeight: FontWeight.w600,
+                                      color: context.primaryTextColor,
                                     ),
                                   ),
                                 ],
-                              ],
+                              ),
+                            )
+                          : GridView.builder(
+                              controller: _gridController,
+                              padding: EdgeInsets.fromLTRB(
+                                16.w,
+                                0,
+                                16.w,
+                                24.h,
+                              ),
+                              itemCount: filtered.length,
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 2,
+                                crossAxisSpacing: 12.w,
+                                mainAxisSpacing: 12.h,
+                                childAspectRatio: 0.78,
+                              ),
+                              itemBuilder: (context, idx) {
+                                final p = filtered[idx];
+                                final isSaved = savedIds.contains(p.id);
+                                return FigmaPropertyCard(
+                                  imageUrl: p.imageUrls.isNotEmpty
+                                      ? p.imageUrls.first
+                                      : '',
+                                  fallbackIndex: idx,
+                                  priceLabel:
+                                      CurrencyUtils.formatPrice(p.price),
+                                  location:
+                                      '${p.areaName ?? p.location}, ${p.city}',
+                                  bhkLabel: p.title
+                                          .toLowerCase()
+                                          .contains('1 rk')
+                                      ? '1 RK'
+                                      : p.title
+                                              .toLowerCase()
+                                              .contains('4+ bhk')
+                                          ? '4+ BHK'
+                                          : p.bedrooms > 0
+                                              ? '${p.bedrooms} BHK'
+                                              : p.propertyType,
+                                  areaLabel: '${p.areaSqFt.toInt()} sq.ft.',
+                                  isVerified:
+                                      p.isVerified,
+                                  isSaved: isSaved,
+                                  onTap: () => context
+                                      .push('/properties/detail/${p.id}'),
+                                  onSaveTap: () {
+                                    if (user != null) {
+                                      ref
+                                          .read(propertyRepositoryProvider)
+                                          .toggleSaveProperty(user.uid, p.id);
+                                    }
+                                  },
+                                );
+                              },
                             ),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 10.h),
-                        decoration: BoxDecoration(
-                          color: AppTheme.primaryBlue,
-                          borderRadius: BorderRadius.circular(14.sp),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppTheme.primaryBlue.withValues(alpha: 0.3),
-                              blurRadius: 10,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: Text(
-                          l10n.viewDetails.toUpperCase(),
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 12.sp,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 1.1,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                    ),
+                  ],
+                );
+              },
             ),
-          ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FilterPill extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _FilterPill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 8.h),
+        decoration: BoxDecoration(
+          color: selected ? AppTheme.primaryOrange : context.cardColor,
+          borderRadius: BorderRadius.circular(10.w),
+          border: Border.all(
+            color: selected
+                ? AppTheme.primaryOrange
+                : (context.isDarkMode
+                    ? context.borderColor
+                    : const Color(0xFFEAE4DE)),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontFamily: 'Poppins',
+            fontSize: 12.sp,
+            fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
+            color: selected ? Colors.white : context.primaryTextColor,
+          ),
         ),
       ),
+    );
+  }
+}
+
+class _FilterSwitchRow extends StatelessWidget {
+  final String label;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  const _FilterSwitchRow({
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontFamily: 'Poppins',
+            fontSize: 12.5.sp,
+            color: context.primaryTextColor,
+          ),
+        ),
+        Switch(
+          value: value,
+          activeThumbColor: Colors.white,
+          activeTrackColor: AppTheme.primaryOrange,
+          onChanged: onChanged,
+        ),
+      ],
     );
   }
 }

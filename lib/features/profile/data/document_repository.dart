@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:sampatti_bazar/core/services/storage_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../domain/document_model.dart';
 
@@ -39,7 +40,10 @@ class DocumentRepository {
   }) async {
     // 1. Upload to Storage
     final storageRef = _storage.ref().child('documents/$userId/${DateTime.now().millisecondsSinceEpoch}_$fileName');
-    await storageRef.putFile(file);
+    await storageRef.putFile(
+      file,
+      SettableMetadata(contentType: StorageService.contentTypeFor(fileName)),
+    );
     final url = await storageRef.getDownloadURL();
 
     // 2. Save to Firestore

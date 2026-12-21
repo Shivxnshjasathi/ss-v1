@@ -2,6 +2,16 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>GoogleMapsApiKey</key>
+	<string>$(GOOGLE_MAPS_API_KEY)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Sampatti Bazar uses the camera to take photos of your property, profile and documents.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Sampatti Bazar needs access to your photos to upload property images, profile pictures and documents.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Sampatti Bazar uses the microphone when you record a property video.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Sampatti Bazar adds site visits and bookings to your calendar.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>This app needs access to location when open to help you find and list properties nearby.</string>
 	<key>CFBundleDevelopmentRegion</key>

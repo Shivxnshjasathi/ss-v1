@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:panorama_viewer/panorama_viewer.dart';
 import 'package:video_player/video_player.dart';
@@ -106,7 +107,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
       return PanoramaViewer(
         animSpeed: 1.0,
         sensorControl: SensorControl.orientation,
-        child: Image.network(widget.url),
+        child: Image(image: CachedNetworkImageProvider(widget.url)),
       );
     } else if (widget.mediaType == 'video' && _chewieController != null) {
       return Chewie(controller: _chewieController!);

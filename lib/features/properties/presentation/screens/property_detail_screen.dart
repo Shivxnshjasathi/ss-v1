@@ -1,3 +1,4 @@
+import 'package:sampatti_bazar/core/utils/user_role.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -26,7 +27,7 @@ class PropertyDetailScreen extends ConsumerWidget {
     if (roleKey == null) return l10n.ownerLabel;
     
     // Exact mapping from onboarding_screen.dart keys
-    switch (roleKey) {
+    switch (UserRole.normalize(roleKey)) {
       case 'consumerBuyer': return l10n.consumerBuyer;
       case 'builderAgent': return l10n.builderAgent;
       case 'constructionPartner': return l10n.constructionPartner;
@@ -34,22 +35,20 @@ class PropertyDetailScreen extends ConsumerWidget {
       case 'materialVendor': return l10n.materialVendor;
       case 'loanExpert': return l10n.loanExpert;
       case 'packersMovers': return l10n.packersMoversRole;
-      default: return roleKey; // Fallback to raw string if no match
+      default: return l10n.ownerLabel;
     }
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final propertiesAsync = ref.watch(propertiesStreamProvider);
+    final propertyAsync = ref.watch(propertyStreamProvider(propertyId));
     final l10n = AppLocalizations.of(context)!;
 
-    return propertiesAsync.when(
-      data: (properties) {
-        final propertyIdx = properties.indexWhere((p) => p.id == propertyId);
-        if (propertyIdx == -1) {
+    return propertyAsync.when(
+      data: (property) {
+        if (property == null) {
           return Scaffold(body: Center(child: Text(l10n.propertyNotFound)));
         }
-        final property = properties[propertyIdx];
         final ownerAsync = ref.watch(userProfileProvider(property.ownerId));
         final currentUser = ref.watch(currentUserDataProvider).value;
         final isSavedAsync = currentUser != null
@@ -574,8 +573,8 @@ class PropertyDetailScreen extends ConsumerWidget {
                                           radius: 35.sp, // Slightly larger
                                           backgroundColor: AppTheme.primaryBlue.withValues(alpha: 0.1),
                                           backgroundImage: (owner?.profileImageUrl != null && owner!.profileImageUrl!.isNotEmpty)
-                                              ? NetworkImage(owner.profileImageUrl!)
-                                              : NetworkImage('https://ui-avatars.com/api/?name=${Uri.encodeComponent(owner?.name ?? 'User')}&background=random&size=128'),
+                                              ? CachedNetworkImageProvider(owner.profileImageUrl!)
+                                              : CachedNetworkImageProvider('https://ui-avatars.com/api/?name=${Uri.encodeComponent(owner?.name ?? 'User')}&background=random&size=128'),
                                         ),
                                       ),
                                       Positioned(
@@ -672,9 +671,18 @@ class PropertyDetailScreen extends ConsumerWidget {
                                       LucideIcons.phoneCall, // Cleaner icon
                                       Colors.green.shade600,
                                       () {
-                                        if (owner?.phoneNumber != null) {
-                                          launchUrl(Uri.parse('tel:${owner!.phoneNumber}'));
+                                        final phone = owner?.callablePhone;
+                                        if (phone != null) {
+                                          launchUrl(Uri.parse('tel:$phone'));
+                                          return;
                                         }
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(
+                                            content: Text(
+                                              'The owner has hidden their number. Use Chat to reach them.',
+                                            ),
+                                          ),
+                                        );
                                       },
                                     ),
                                   ),

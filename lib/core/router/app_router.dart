@@ -1,11 +1,18 @@
+import 'package:sampatti_bazar/core/utils/routing_utils.dart';
+import 'package:sampatti_bazar/features/auth/data/auth_repository.dart';
+import 'package:sampatti_bazar/features/auth/presentation/screens/provider_pending_screen.dart';
+import 'package:sampatti_bazar/features/auth/presentation/screens/verify_email_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:sampatti_bazar/core/router/auth_guard.dart';
 import 'package:sampatti_bazar/core/router/main_layout_screen.dart';
 import 'package:sampatti_bazar/features/splash/presentation/screens/splash_screen.dart';
 import 'package:sampatti_bazar/features/auth/presentation/screens/login_screen.dart';
 import 'package:sampatti_bazar/features/auth/presentation/screens/otp_screen.dart';
 import 'package:sampatti_bazar/features/auth/presentation/screens/onboarding_screen.dart';
+import 'package:sampatti_bazar/features/auth/presentation/screens/welcome_walkthrough_screen.dart';
 import 'package:sampatti_bazar/features/chatbot/presentation/screens/chatbot_screen.dart';
 import 'package:sampatti_bazar/features/home/presentation/screens/home_screen.dart';
 import 'package:sampatti_bazar/features/properties/presentation/screens/add_property_screen.dart';
@@ -51,6 +58,15 @@ final GlobalKey<NavigatorState> _rootNavigatorKey = GlobalKey<NavigatorState>();
 final goRouter = GoRouter(
   navigatorKey: _rootNavigatorKey,
   initialLocation: '/',
+  refreshListenable:
+      StreamRefreshListenable(FirebaseAuth.instance.userChanges()),
+  redirect: (context, state) => authRedirect(
+    signedIn: FirebaseAuth.instance.currentUser != null,
+    needsEmailVerification: AuthRepository.userNeedsEmailVerification(
+      FirebaseAuth.instance.currentUser,
+    ),
+    location: state.matchedLocation,
+  ),
   observers: [
     FirebaseAnalyticsObserver(analytics: FirebaseAnalytics.instance),
   ],
@@ -60,8 +76,20 @@ final goRouter = GoRouter(
       builder: (context, state) => const SplashScreen(),
     ),
     GoRoute(
+      path: '/welcome',
+      builder: (context, state) => const WelcomeWalkthroughScreen(),
+    ),
+    GoRoute(
       path: '/onboarding',
       builder: (context, state) => const OnboardingScreen(),
+    ),
+    GoRoute(
+      path: verifyEmailRoute,
+      builder: (context, state) => const VerifyEmailScreen(),
+    ),
+    GoRoute(
+      path: RoutingUtils.providerPendingRoute,
+      builder: (context, state) => const ProviderPendingScreen(),
     ),
     GoRoute(
       path: '/login',
@@ -101,6 +129,14 @@ final goRouter = GoRouter(
         StatefulShellBranch(
           routes: [
             GoRoute(
+              path: '/explore',
+              builder: (context, state) => const PropertyFeedScreen(),
+            ),
+          ],
+        ),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
               path: '/services',
               builder: (context, state) => const ServicesHubScreen(),
             ),
@@ -109,42 +145,34 @@ final goRouter = GoRouter(
         StatefulShellBranch(
           routes: [
             GoRoute(
-              path: '/services/tracking',
-              builder: (context, state) => const ServiceTrackingScreen(),
-            ),
-          ],
-        ),
-        StatefulShellBranch(
-          routes: [
-            GoRoute(
-              path: '/chats',
-              builder: (context, state) => const ChatListScreen(),
+              path: '/profile',
+              builder: (context, state) => const ProfileScreen(),
+              routes: [
+                GoRoute(
+                  path: 'edit',
+                  builder: (context, state) => const EditProfileScreen(),
+                ),
+                GoRoute(
+                  path: 'documents',
+                  builder: (context, state) => const DocumentsScreen(),
+                ),
+                GoRoute(
+                  path: 'settings',
+                  builder: (context, state) => const AppSettingsScreen(),
+                ),
+                GoRoute(
+                  path: 'support',
+                  builder: (context, state) => const HelpSupportScreen(),
+                ),
+              ],
             ),
           ],
         ),
       ],
     ),
     GoRoute(
-      path: '/profile',
-      builder: (context, state) => const ProfileScreen(),
-      routes: [
-        GoRoute(
-          path: 'edit',
-          builder: (context, state) => const EditProfileScreen(),
-        ),
-        GoRoute(
-          path: 'documents',
-          builder: (context, state) => const DocumentsScreen(),
-        ),
-        GoRoute(
-          path: 'settings',
-          builder: (context, state) => const AppSettingsScreen(),
-        ),
-        GoRoute(
-          path: 'support',
-          builder: (context, state) => const HelpSupportScreen(),
-        ),
-      ],
+      path: '/chats',
+      builder: (context, state) => const ChatListScreen(),
     ),
     GoRoute(
       path: '/properties',
